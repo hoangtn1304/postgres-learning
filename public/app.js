@@ -3,6 +3,7 @@ const storeKey='inside-pg-v1'
 let data={done:[],last:'architecture',runs:{}},current,stop=()=>{}
 try{const old=JSON.parse(localStorage.getItem(storeKey));if(old?.runs&&Array.isArray(old.done))data=old}catch{}
 function save(){
+ queueSync()
  try{localStorage.setItem(storeKey,JSON.stringify(data));$('#save').textContent='Progress saved in this browser'}catch{$('#save').textContent='Progress available for this visit only'}
 }
 function navigation(){
@@ -13,7 +14,7 @@ function navigation(){
  return heading+'<a href="#'+l.id+'" '+(l===current?'aria-current="page"':'')+'><i class="'+(done?'done':'')+'">'+(done?'✓':'')+'</i>'+l.name+'</a>'
  }).join('')
  $('#count').textContent=data.done.length+' / '+course.length
- $('progress').value=data.done.length
+ latest();$('progress').max=course.length; $('progress').value=data.done.length
 }
 for(let n=14;n<=18;n++)$('#version').add(new Option('PostgreSQL '+n,'pg'+n))
 $('#version').onchange=e=>{if(e.target.value)location.hash=e.target.value}
@@ -24,13 +25,15 @@ function display(){
  const key=location.hash.slice(1)||data.last
  $('#menu').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')
  $('#practice-notes').hidden=true;$('#quiz').hidden=false;$('#offer').hidden=true
+ $('#reason').hidden=true
  if(key==='practice'){
  current=null;data.last='practice';navigation();adaptiveView();window.scrollTo(0,0);return
  }
  const l=current=course.find(c=>c.id===key)||course[0],index=course.indexOf(l)
  data.last=l.id;navigation();practiceLink();save()
- $('#offer').hidden=!data.adaptive.session
- const v=l.id.startsWith('pg')?l.id.slice(2):'17'
+ $('#offer').hidden=l.version||!data.adaptive.session
+ const v=l.version||(l.id.startsWith('pg')?l.id.slice(2):'17')
+ if(l.reason){$('#reason').hidden=false;$('#reason').textContent='Why this lesson · '+l.reason}
  $('#version').value=l.id.startsWith('pg')?l.id:''
  $('#crumb').textContent=l.group+' / PostgreSQL '+v+' / '+(index+1)+' of '+course.length
  $('h1').textContent=l.title;document.title=l.title+' · Inside Postgres'
@@ -50,9 +53,9 @@ function display(){
  $('#feedback').textContent=(pass?'Correct. ':'Try again. ')+l.why
  if(user){
  if(pass&&!data.done.includes(l.id)){data.done.push(l.id);navigation();updateNext()}
- onQuiz(l.id,pass);$('#offer').hidden=false
+ onQuiz(l.id,pass);$('#offer').hidden=!!l.version
  }
- if(pass&&data.done.length===course.length)$('#feedback').textContent+=' You completed all 17 checks.'
+ if(pass&&data.done.length===course.length)$('#feedback').textContent+=' You completed all available checks.'
  }
  b.onclick=()=>mark(true)
  $('#choices').append(b)
@@ -116,4 +119,4 @@ function mount(key){
  const ro=new ResizeObserver(lines);ro.observe(board);stop=()=>{epoch++;ro.disconnect()}
  show()
 }
-display()
+startCourse()

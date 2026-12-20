@@ -1,0 +1,91 @@
+// Single learner. Sites authenticates both the owner and the scheduled author at dispatch.
+// Never share this Site without separating learner records and author access first.
+const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
+const fail=(message,status=400)=>json({error:message},status)
+const int=(n,max=100000000)=>Number.isInteger(n)&&n>=0&&n<=max
+const str=(s,len=500)=>typeof s==='string'&&s.trim()&&s.length<=len&&!/[<>\u0000-\u001f]/.test(s)
+const strings=(a,len)=>Array.isArray(a)&&a.every(s=>str(s,len))
+const plain=x=>x&&typeof x==='object'&&!Array.isArray(x)
+const fields=['id','name','title','version','intro','task','detail','doc','question','correct','other','why','reason','labels','initial','routes']
+const spec={
+ instructions:'Use only this JSON format. Send POST /api/author as application/json with {revision,lesson}. Never send code. Read back via GET /api/lessons and verify id. Do not publish if ready is false. A duplicate or stale revision returns 409. If a request times out, check before retrying.',
+ fields, format:'id = ai- plus lowercase slug max 55 characters. version = integer 14 to 18. doc = official version-specific PostgreSQL manual page basename without .html, e.g. storage-toast. name = short sidebar topic. title, intro, task, detail, reason, question, correct, other (incorrect option), why (answer explanation) are nonempty plain strings. reason explains connection to progress. No angle brackets, control characters, markup or newlines. Max 500 characters per field, name 45, title 95, options 110.',
+ diagram:'labels = array of 4 or 6 distinct component names, initial = same length array of starting values. routes = exactly two arrays, each [scenarioName, step, step, step, ...] with 3 to 7 steps. Each step is [fromIndex,toIndex,movingLabel,explanation,changes]. Zero-based distinct indexes. changes is an object mapping one or more node index strings to updated string values. All labels, values and scenario names max 35 characters. Each route resets to initial. Make each transition change what learners can see and contrast both outcomes.'
+}
+function validate(l){
+ if(!plain(l)||fields.some(k=>!(k in l))||Object.keys(l).length!==fields.length)return 'Check required fields'
+ for(const k of fields.slice(0,13))if(k!=='version'&&!str(l[k],({name:45,title:95,correct:110,other:110})[k]||500))return 'Invalid text in '+k
+ if(!/^ai-[a-z0-9-]{2,52}$/.test(l.id)||!/^[-a-z0-9]+$/.test(l.doc)||!int(l.version,18)||l.version<14||l.correct===l.other)return 'Check id, version, doc or answers'
+ if(!strings(l.labels,35)||![4,6].includes(l.labels.length)||new Set(l.labels).size!==l.labels.length||!strings(l.initial,35)||l.initial.length!==l.labels.length)return 'Invalid nodes'
+ if(!Array.isArray(l.routes)||l.routes.length!==2)return 'Two routes required'
+ const max=l.labels.length-1
+ for(const route of l.routes){
+ if(!Array.isArray(route)||route.length<4||route.length>8||!str(route[0],35))return 'Invalid route'
+ const state=l.initial.slice()
+ for(const step of route.slice(1)){
+ if(!Array.isArray(step)||step.length!==5)return 'Bad step length'
+ const [a,b,label,note,delta]=step
+ if(!int(a,max)||!int(b,max)||a===b||!str(label,35)||!str(note)||!plain(delta))return 'Check step fields'
+ const keys=Object.keys(delta)
+ if(!keys.every(i=>/^[0-5]$/.test(i)&&Number(i)<=max&&str(delta[i],35))||!keys.some(k=>state[k]!==delta[k]))return 'Every step must change a node value'
+ Object.assign(state,delta)
+ }
+ }
+ if(l.routes[0][0]===l.routes[1][0])return 'Scenarios need different names'
+}
+async function library(db){
+ const {results}=await db.prepare('SELECT payload,created FROM lessons ORDER BY revision').all()
+ return results.map(r=>({...JSON.parse(r.payload),created:r.created}))
+}
+async function snapshot(db){
+ const {results}=await db.prepare('SELECT seq,summary,updated FROM progress ORDER BY updated DESC').all()
+ const all=await library(db)
+ const revision=results.reduce((n,r)=>n+r.seq,0)
+ const last=await db.prepare('SELECT MAX(revision) AS previous FROM lessons').first()
+ return {revision,ready:revision>(last.previous??-1),lastPublishedAt:last.previous,topics:[...core,...all.map(({id,name})=>({id,name}))],progress:results.map(r=>({...JSON.parse(r.summary),updated:r.updated})),spec}
+}
+async function api(request,db,path){
+ const get=request.method==='GET'
+ if(get&&path==='/api/lessons')return json(await library(db))
+ if(get&&path==='/api/author')return json(await snapshot(db))
+ if(request.method!=='POST'||!request.headers.get('content-type')?.startsWith('application/json'))return fail('JSON POST required',405)
+ const raw=await request.text()
+ if(raw.length>64000)return fail('Payload too large',413)
+ let body
+ try{body=JSON.parse(raw)}catch{return fail('Malformed JSON')}
+ if(!plain(body))return fail('Expected object')
+ if(path==='/api/progress'){
+ const {device,seq,done,stats,finished}=body
+ const id=s=>typeof s==='string'&&/^[a-z][a-z0-9-]{0,54}$/.test(s)
+ if(!str(device,40)||!/^[-a-f0-9]{36}$/.test(device)||!int(seq)||seq<1||!Array.isArray(done)||!done.every(id)||!plain(stats)||!int(finished))return fail('Invalid progress')
+ const clean={}
+ for(const [k,x] of Object.entries(stats)){
+ if(!id(k)||!plain(x)||!int(x.errors)||!int(x.streak)||!int(x.seen))return fail('Invalid performance data')
+ clean[k]={errors:x.errors,streak:x.streak,seen:x.seen}
+ }
+ await db.prepare('INSERT INTO progress(device,seq,summary,updated) VALUES(?,?,?,?) ON CONFLICT(device) DO UPDATE SET seq=excluded.seq,summary=excluded.summary,updated=excluded.updated WHERE progress.seq < excluded.seq').bind(device,seq,JSON.stringify({done,stats:clean,finished}),Date.now()).run()
+ return json({ok:true})
+ }
+ if(path==='/api/author'){
+ if(request.headers.get('oai-authenticated-user-id'))return fail('Use scheduled service access',403)
+ const {lesson,revision}=body
+ const invalid=validate(lesson)
+ if(invalid)return fail(invalid)
+ const snap=await snapshot(db)
+ if(!snap.ready||revision!==snap.revision||snap.topics.some(t=>t.id===lesson.id||t.name.toLowerCase()===lesson.name.toLowerCase()))return fail('Duplicate or stale lesson',409)
+ const result=await db.prepare('INSERT OR IGNORE INTO lessons(id,revision,payload,created) SELECT ?,?,?,? WHERE ?=(SELECT COALESCE(SUM(seq),0) FROM progress)').bind(lesson.id,revision,JSON.stringify(lesson),Date.now(),revision).run()
+ return result.meta.changes?json({published:lesson.id},201):fail('Progress changed',409)
+ }
+ return fail('Not found',404)
+}
+export default {async fetch(request,env){
+ const url=new URL(request.url)
+ const path=url.pathname==='/'?'/index.html':url.pathname
+ if(path.startsWith('/api/')){
+ if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return fail('Origin denied',403)
+ return api(request,env.DB,path)
+ }
+ if(!Object.hasOwn(assets,path))return fail('Not found',404)
+ const mime=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html'
+ return new Response(assets[path],{headers:{'Content-Type':mime+'; charset=utf-8','Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff'}})
+}}

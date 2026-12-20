@@ -10,7 +10,7 @@ function recordAnswer(a,id,pass){
  else{stat.errors=Math.min(4,stat.errors+2);stat.streak=0}
 }
 function recommend(a,done,focus){
- const scores=course.map(({id},i)=>{
+ const scores=course.filter(c=>!c.version).map(({id},i)=>{
  const s=a.stats[id]||{errors:0,streak:0,seen:0}
  const studied=done.includes(id)||!!s.seen
  const age=a.clock-s.seen
@@ -43,6 +43,7 @@ function generate(focus){
 function onQuiz(id,pass){
  const a=setupLearning(data)
  recordAnswer(a,id,pass)
+ if(id.startsWith("ai-")){save();practiceLink();return}
  if(!a.session||(!a.session.at&&!a.session.solved&&!a.session.tries))generate(id)
  save();practiceLink()
 }

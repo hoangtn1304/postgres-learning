@@ -28,3 +28,7 @@ main{padding:32px clamp(18px,3vw,54px);min-width:0}h1{font-size:clamp(28px,3vw,4
 .personal .incorrect{border-color:#ff9988;background:#522e3b}
 .personal .guide h2{font-size:18px;line-height:1.4}
 #practice-notes[hidden]+section{padding-top:0}
+#featured{display:grid;margin:12px 0;background:#152c43;color:#f2f8ff;padding:13px;border-radius:10px;text-decoration:none;gap:4px}
+#featured b{font:600 12px monospace;letter-spacing:1px;color:#94f1d1;text-transform:uppercase}
+#featured:hover{background:#214664}
+#reason{border-left:3px solid #17816d;color:#2d645b;padding:4px 14px;margin:0 0 22px}

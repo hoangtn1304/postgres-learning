@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const cx=vm.createContext({})
-for(const f of ['course','generate','practice'])vm.runInContext(fs.readFileSync(__dirname+'/dist/'+f+'.js','utf8'),cx)
+for(const f of ['course','generate','practice'])vm.runInContext(fs.readFileSync(__dirname+'/public/'+f+'.js','utf8'),cx)
 const ids=vm.runInContext('course.map(l=>l.id)',cx)
 let count=0
 for(const id of ids)for(let level=0;level<3;level++)for(let seed=0;seed<100;seed++){

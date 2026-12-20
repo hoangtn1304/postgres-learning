@@ -1,0 +1,17 @@
+{
+ "id":"ai-visibility-map","name":"Index-only scans","title":"Can the index answer on its own?",
+ "version":17,"doc":"indexes-index-only-scans",
+ "intro":"An index has the customer name you want. See why PostgreSQL sometimes visits the table anyway.",
+ "reason":"Combine your B-tree, page read and snapshot experiments by following one lookup through the visibility map.",
+ "task":"Run both paths. Change the visibility bit and compare heap fetches for the same indexed ticket.",
+ "detail":"A covering B-tree stores every value this query needs. Its entries lack heap visibility information. PostgreSQL checks a page-level bit in the visibility map. When the bit is clear, it checks the tuple in the heap. A heap fetch may hit shared buffers.",
+ "question":"The all-visible bit is clear. What does that tell the executor?",
+ "correct":"Check the heap for visibility","other":"The matching ticket is invisible",
+ "why":"A clear bit means the map cannot prove visibility for the entire page. It says nothing definitive about this ticket.",
+ "labels":["Index-only scan","B-tree leaf","Visibility map","Heap block 8","Heap fetches","Result"],
+ "initial":["Ticket 84","84 · Ada · (8,1)","Check block 8","Slot 1","0","Waiting"],
+ "routes":[
+ ["All-visible",[0,1,"Find 84","A B-tree on ticket ID includes the passenger name. Its leaf returns Ada and the heap location.",{"0":"Index match"}],[1,2,"Block 8","Vacuum marked this page all-visible. All its tuples are visible to all current and future transactions.",{"2":"All-visible · yes"}],[2,5,"Ada","The index supplies the name. The visibility map proves the heap check is unnecessary. No heap tuples were fetched.",{"5":"Ada","3":"Skipped"}]],
+ ["After a write",[0,1,"Find 84","Another booking recently changed a row on block 8. Ticket 84 still has the same index entry.",{"0":"Index match"}],[1,2,"Block 8","The modification cleared the page’s all-visible bit. This affects even unchanged tickets on that page.",{"2":"All-visible · no"}],[2,3,"Inspect slot 1","The executor must check this row against its snapshot. The row is visible in this example.",{"3":"Visible","4":"1"}],[3,5,"Ada","The executor can return Ada. This plan is still an index-only scan even though it needed a heap fetch.",{"5":"Ada"}]]
+ ]
+}
