@@ -22,8 +22,14 @@ $('nav').onclick=()=>{$('#menu').classList.remove('open');$('#toggle').setAttrib
 function display(){
  stop();stop=()=>{}
  const key=location.hash.slice(1)||data.last
+ $('#menu').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')
+ $('#practice-notes').hidden=true;$('#quiz').hidden=false;$('#offer').hidden=true
+ if(key==='practice'){
+ current=null;data.last='practice';navigation();adaptiveView();window.scrollTo(0,0);return
+ }
  const l=current=course.find(c=>c.id===key)||course[0],index=course.indexOf(l)
- data.last=l.id;save();navigation()
+ data.last=l.id;navigation();practiceLink();save()
+ $('#offer').hidden=!data.adaptive.session
  const v=l.id.startsWith('pg')?l.id.slice(2):'17'
  $('#version').value=l.id.startsWith('pg')?l.id:''
  $('#crumb').textContent=l.group+' / PostgreSQL '+v+' / '+(index+1)+' of '+course.length
@@ -37,16 +43,20 @@ function display(){
  }
  for(const answer of (index%3===1?[l.other,l.correct]:[l.correct,l.other])){
  const b=document.createElement('button');b.textContent=answer
- b.onclick=()=>{
+ const mark=(user)=>{
  const pass=answer===l.correct
  for(const btn of $('#choices').children)btn.className=''
  b.className=pass?'right':'wrong'
  $('#feedback').textContent=(pass?'Correct. ':'Try again. ')+l.why
- if(pass&&!data.done.includes(l.id)){data.done.push(l.id);save();navigation();updateNext()}
+ if(user){
+ if(pass&&!data.done.includes(l.id)){data.done.push(l.id);navigation();updateNext()}
+ onQuiz(l.id,pass);$('#offer').hidden=false
+ }
  if(pass&&data.done.length===course.length)$('#feedback').textContent+=' You completed all 17 checks.'
  }
+ b.onclick=()=>mark(true)
  $('#choices').append(b)
- if(data.done.includes(l.id)&&answer===l.correct)b.click()
+ if(data.done.includes(l.id)&&answer===l.correct)mark(false)
  }
  updateNext()
  $('#viewer').replaceChildren()
