@@ -8,14 +8,14 @@ const strings=(a,len)=>Array.isArray(a)&&a.every(s=>str(s,len))
 const plain=x=>x&&typeof x==='object'&&!Array.isArray(x)
 const fields=['id','name','title','version','intro','task','detail','doc','question','correct','other','why','reason','labels','initial','routes']
 const spec={
- instructions:'Use only this JSON format. Send POST /api/author as application/json with {revision,lesson}. Never send code. Read back via GET /api/lessons and verify id. Do not publish if ready is false. A duplicate or stale revision returns 409. If a request times out, check before retrying.',
- fields, format:'id = ai- plus lowercase slug max 55 characters. version = integer 14 to 18. doc = official version-specific PostgreSQL manual page basename without .html, e.g. storage-toast. name = short sidebar topic. title, intro, task, detail, reason, question, correct, other (incorrect option), why (answer explanation) are nonempty plain strings. reason explains connection to progress. No angle brackets, control characters, markup or newlines. Max 500 characters per field, name 45, title 95, options 110.',
+ instructions:'Use only this JSON format. Send POST /api/author as application/json with {revision,lesson,concepts}. concepts is a nonempty array of up to 8 uncovered IDs from one manual page. Teach each explicitly. Use the returned doc and an available version. Re-read /api/author after each publish. Verify via GET /api/lesson/{id}. Never send code. Do not publish if ready is false. A duplicate or stale revision returns 409. If a request times out, check before retrying.',
+ fields, format:'id = ai- plus lowercase slug max 55 characters. version = integer 14 to 19. doc = official version-specific PostgreSQL manual page basename without .html, e.g. storage-toast. name = short sidebar topic. title, intro, task, detail, reason, question, correct, other (incorrect option), why (answer explanation) are nonempty plain strings. reason explains the learning goal. No angle brackets, control characters, markup or newlines. Max 500 characters per field, name 45, title 95, options 110.',
  diagram:'labels = array of 4 or 6 distinct component names, initial = same length array of starting values. routes = exactly two arrays, each [scenarioName, step, step, step, ...] with 3 to 7 steps. Each step is [fromIndex,toIndex,movingLabel,explanation,changes]. Zero-based distinct indexes. changes is an object mapping one or more node index strings to updated string values. All labels, values and scenario names max 35 characters. Each route resets to initial. Make each transition change what learners can see and contrast both outcomes.'
 }
 function validate(l){
  if(!plain(l)||fields.some(k=>!(k in l))||Object.keys(l).length!==fields.length)return 'Check required fields'
  for(const k of fields.slice(0,13))if(k!=='version'&&!str(l[k],({name:45,title:95,correct:110,other:110})[k]||500))return 'Invalid text in '+k
- if(!/^ai-[a-z0-9-]{2,52}$/.test(l.id)||!/^[-a-z0-9]+$/.test(l.doc)||!int(l.version,18)||l.version<14||l.correct===l.other)return 'Check id, version, doc or answers'
+ if(!/^ai-[a-z0-9-]{2,52}$/.test(l.id)||!/^[-a-z0-9]+$/.test(l.doc)||!int(l.version,19)||l.version<14||l.correct===l.other)return 'Check id, version, doc or answers'
  if(!strings(l.labels,35)||![4,6].includes(l.labels.length)||new Set(l.labels).size!==l.labels.length||!strings(l.initial,35)||l.initial.length!==l.labels.length)return 'Invalid nodes'
  if(!Array.isArray(l.routes)||l.routes.length!==2)return 'Two routes required'
  const max=l.labels.length-1
@@ -37,16 +37,46 @@ async function library(db){
  const {results}=await db.prepare('SELECT payload,created FROM lessons ORDER BY revision').all()
  return [...results.map(r=>({...JSON.parse(r.payload),created:r.created})),{...hotLesson,created:Date.UTC(2026,11,20,16,39)}].sort((a,b)=>a.created-b.created)
 }
+// Keep the work cursor independent of the learner's progress.
+async function catalog(db){
+ const {results}=await db.prepare("SELECT id,revision,json_extract(payload,'$.name') name,json_extract(payload,'$.concepts') ids FROM lessons ORDER BY revision").all()
+ const lessons=[...core,{id:hotLesson.id,name:hotLesson.name},...results.map(({id,name})=>({id,name}))]
+ const names=new Set(lessons.map(x=>x.id)),owner=new Map()
+ for(const row of results)for(const key of JSON.parse(row.ids||'[]'))owner.set(key,row.id)
+ const rows=topics.map(t=>({...t,lab:names.has(t.lab)?t.lab:owner.get(t.id)}))
+ const pending=rows.filter(t=>!t.lab)
+ const revision=(results.at(-1)?.revision??-1)+1
+ const groups=new Map()
+ for(const t of pending){
+ if(!groups.has(t.doc))groups.set(t.doc,[])
+ groups.get(t.doc).push(t)
+ }
+ const queue=[]
+ for(const [doc,items] of groups){
+ const first=items[0],version=first.versions.includes(17)?17:first.versions.at(-1)
+ queue.push({doc,version,page:first.page,area:first.area,targets:items.filter(t=>t.versions.includes(version)).slice(0,8).map(t=>[t.id,t.title])})
+ if(queue.length===12)break
+ }
+ return {rows,lessons,revision,queue,total:rows.length,covered:rows.length-pending.length}
+}
 async function snapshot(db){
- const {results}=await db.prepare('SELECT seq,summary,updated FROM progress ORDER BY updated DESC').all()
- const all=await library(db)
- const revision=results.reduce((n,r)=>n+r.seq,0)
- const last=await db.prepare('SELECT MAX(revision) AS previous FROM lessons').first()
- return {revision,ready:revision>(last.previous??-1),lastPublishedAt:last.previous,topics:[...core,...all.map(({id,name})=>({id,name}))],progress:results.map(r=>({...JSON.parse(r.summary),updated:r.updated})),spec}
+ const {results}=await db.prepare('SELECT seq,summary,updated FROM progress ORDER BY updated DESC LIMIT 3').all()
+ const {lessons,revision,queue,total,covered}=await catalog(db)
+ return {revision,ready:queue.length>0,total,covered,queue,topics:lessons.slice(-40),progress:results.map(r=>{const s=JSON.parse(r.summary);return {done:s.done.slice(-12),reading:s.reading,finished:s.finished,recent:Object.entries(s.stats).sort((a,b)=>b[1].seen-a[1].seen).slice(0,8)}}),spec}
 }
 async function api(request,db,path){
  const get=request.method==='GET'
  if(get&&path==='/api/lessons')return json(await library(db))
+ if(get&&path.startsWith('/api/lesson/')){
+ const id=path.split('/').at(-1)
+ if(id===hotLesson.id)return json(hotLesson)
+ const row=await db.prepare('SELECT payload FROM lessons WHERE id=?').bind(id).first()
+ return row?json(JSON.parse(row.payload)):fail('Not found',404)
+ }
+ if(get&&path==='/api/coverage'){
+ const {lessons,rows,queue,covered,total,revision}=await catalog(db)
+ return json({lessons,rows,queue,covered,total,revision})
+ }
  if(get&&path==='/api/author')return json(await snapshot(db))
  if(request.method!=='POST'||!request.headers.get('content-type')?.startsWith('application/json'))return fail('JSON POST required',405)
  const raw=await request.text()
@@ -69,13 +99,19 @@ async function api(request,db,path){
  }
  if(path==='/api/author'){
  if(request.headers.get('oai-authenticated-user-id'))return fail('Use scheduled service access',403)
- const {lesson,revision}=body
+ const {lesson,revision,concepts}=body
  const invalid=validate(lesson)
  if(invalid)return fail(invalid)
- const snap=await snapshot(db)
- if(!snap.ready||revision!==snap.revision||snap.topics.some(t=>t.id===lesson.id||t.name.toLowerCase()===lesson.name.toLowerCase()))return fail('Duplicate or stale lesson',409)
- const result=await db.prepare('INSERT OR IGNORE INTO lessons(id,revision,payload,created) SELECT ?,?,?,? WHERE ?=(SELECT COALESCE(SUM(seq),0) FROM progress)').bind(lesson.id,revision,JSON.stringify(lesson),Date.now(),revision).run()
- return result.meta.changes?json({published:lesson.id},201):fail('Progress changed',409)
+ const snap=await catalog(db)
+ if(revision!==snap.revision||snap.lessons.some(t=>t.id===lesson.id||t.name.toLowerCase()===lesson.name.toLowerCase()))return fail('Duplicate or stale lesson',409)
+ if(!Array.isArray(concepts)||!concepts.length||concepts.length>8||new Set(concepts).size!==concepts.length)return fail('Supply distinct concept IDs')
+ for(const key of concepts){
+ const row=snap.rows.find(t=>t.id===key)
+ if(!row||row.doc!==lesson.doc||!row.versions.includes(lesson.version))return fail('Incorrect concept, source or version')
+ if(row.lab)return fail('Already covered',409)
+ }
+ const result=await db.prepare('INSERT OR IGNORE INTO lessons(id,revision,payload,created) VALUES(?,?,?,?)').bind(lesson.id,revision,JSON.stringify({...lesson,concepts}),Date.now()).run()
+ return result.meta.changes?json({published:lesson.id,concepts},201):fail('Queue advanced',409)
  }
  return fail('Not found',404)
 }

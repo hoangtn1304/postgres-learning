@@ -25,8 +25,9 @@ function display(){
  const key=location.hash.slice(1)||data.last
  $('#menu').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')
  manualTicket++
- const manual=key.startsWith('manual/')
+ const manual=key.startsWith('manual/')||key==='coverage'
  $('#learning').hidden=manual;$('#reader').hidden=!manual
+ if(key==='coverage'){window.scrollTo(0,0);showCoverage();return}
  if(manual){manualView(key);return}
  $('#reader').replaceChildren()
  $('#readHere').hidden=key==='practice'

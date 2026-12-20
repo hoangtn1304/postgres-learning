@@ -1,0 +1,21 @@
+{
+"architecture":["query-path|The Path of a Query","tutorial-arch|Architectural Fundamentals"],
+"plan":["using-explain|query plan"],
+"tree":["btree|B-Tree Structure"],
+"page-read":["storage-page-layout|Database Page Layout"],
+"buffer-clock":["runtime-config-resource|Clock sweep"],
+"isolation":["transaction-iso|Read Committed Isolation Level","transaction-iso|Repeatable Read Isolation Level","transaction-iso|nonrepeatable read"],
+"locks":["explicit-locking|Deadlocks","explicit-locking|Row-Level Locks"],
+"vacuum":["routine-vacuuming|Recovering Disk Space"],
+"dirty-eviction":["runtime-config-resource|Background Writer","wal-intro|Write-Ahead Logging (WAL)"],
+"checkpoint":["wal-configuration|checkpoint"],
+"wal-recovery":["wal-intro|Crash recovery and redo"],
+"stream":["warm-standby|Streaming Replication","warm-standby|Synchronous Replication"],
+"pg14":["release-14|Memoize"],
+"pg15":["release-15|NULLS NOT DISTINCT"],
+"pg16":["release-16|Parallel full hash joins"],
+"pg17":["release-17|Vacuum memory management"],
+"pg18":["release-18|Asynchronous I/O"],
+"ai-hot-updates":["storage-hot|Heap-Only Tuples (HOT)"],
+"ai-visibility-map":["indexes-index-only-scans|Index-Only Scans and Covering Indexes","storage-vm|Visibility Map"]
+}
