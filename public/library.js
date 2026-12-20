@@ -9,8 +9,9 @@ function queueSync(){
 async function sendSummary(){
  if(!online)return
  const {stats,finished}=data.adaptive||{stats:{},finished:0}
- const snapshot=JSON.stringify({done:data.done,stats,finished})
- if(snapshot===uploaded||(!data.done.length&&!Object.keys(stats).length&&!finished))return
+ const reading=Object.keys(data.read||{}).slice(-12)
+ const snapshot=JSON.stringify({done:data.done,stats,finished,reading})
+ if(snapshot===uploaded||(!data.done.length&&!Object.keys(stats).length&&!finished&&!reading.length))return
  const sync=data.sync??={device:crypto.randomUUID(),seq:0}
  if(sync.snapshot!==snapshot){
  sync.seq++;sync.snapshot=snapshot
@@ -24,7 +25,7 @@ async function sendSummary(){
 }
 function latest(){
  const labs=course.filter(c=>c.version)
- const l=labs.find(c=>!data.done.includes(c.id))||labs.at(-1)
+ const l=labs.slice().reverse().find(c=>!data.done.includes(c.id))||labs.at(-1)
  const featured=document.querySelector('#featured')
  if(!l)return
  featured.href='#'+l.id

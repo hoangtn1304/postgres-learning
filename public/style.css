@@ -32,3 +32,14 @@ main{padding:32px clamp(18px,3vw,54px);min-width:0}h1{font-size:clamp(28px,3vw,4
 #featured b{font:600 12px monospace;letter-spacing:1px;color:#94f1d1;text-transform:uppercase}
 #featured:hover{background:#214664}
 #reason{border-left:3px solid #17816d;color:#2d645b;padding:4px 14px;margin:0 0 22px}
+#books{font-weight:650;margin-left:auto}#readHere{margin-right:12px;font-size:14px}
+#reader{max-width:990px;margin:auto}#crumbdoc{font:600 13px monospace;color:#11675b;letter-spacing:1px}
+.reading{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:16px}
+.reading input{flex:1;min-width:170px;border:1px solid #bdcdd3;border-radius:9px;font:inherit;padding:10px 14px}
+#bookstate{font-size:14px;color:#425f60}
+#paper{background:white;border:1px solid #dae3e6;border-radius:14px;padding:clamp(12px,3vw,32px);overflow:auto}
+.links{margin:0 0 18px;border-bottom:1px solid #d6e0e5;padding-bottom:16px;font-size:15px}
+.links button{margin-left:auto}.links button[aria-pressed=true],.linkedLab{background:#daf5eb;color:#13584d}
+.linkedLab,#results a{display:block;padding:12px;border-radius:7px}
+#results a:hover{background:#e2f4ed}
+@media(max-width:780px){#books{margin-left:0}header .brand{font-size:17px}header{gap:5px}}

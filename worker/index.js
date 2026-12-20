@@ -35,7 +35,7 @@ function validate(l){
 }
 async function library(db){
  const {results}=await db.prepare('SELECT payload,created FROM lessons ORDER BY revision').all()
- return results.map(r=>({...JSON.parse(r.payload),created:r.created}))
+ return [...results.map(r=>({...JSON.parse(r.payload),created:r.created})),{...hotLesson,created:Date.UTC(2026,11,20,16,39)}].sort((a,b)=>a.created-b.created)
 }
 async function snapshot(db){
  const {results}=await db.prepare('SELECT seq,summary,updated FROM progress ORDER BY updated DESC').all()
@@ -55,7 +55,8 @@ async function api(request,db,path){
  try{body=JSON.parse(raw)}catch{return fail('Malformed JSON')}
  if(!plain(body))return fail('Expected object')
  if(path==='/api/progress'){
- const {device,seq,done,stats,finished}=body
+ const {device,seq,done,stats,finished,reading=[]}=body
+ if(!Array.isArray(reading)||reading.length>12||!reading.every(k=>typeof k==='string'&&/^1[4-9]\/[a-z0-9_-]{1,140}\.html$/i.test(k)))return fail('Invalid reading list')
  const id=s=>typeof s==='string'&&/^[a-z][a-z0-9-]{0,54}$/.test(s)
  if(!str(device,40)||!/^[-a-f0-9]{36}$/.test(device)||!int(seq)||seq<1||!Array.isArray(done)||!done.every(id)||!plain(stats)||!int(finished))return fail('Invalid progress')
  const clean={}
@@ -63,7 +64,7 @@ async function api(request,db,path){
  if(!id(k)||!plain(x)||!int(x.errors)||!int(x.streak)||!int(x.seen))return fail('Invalid performance data')
  clean[k]={errors:x.errors,streak:x.streak,seen:x.seen}
  }
- await db.prepare('INSERT INTO progress(device,seq,summary,updated) VALUES(?,?,?,?) ON CONFLICT(device) DO UPDATE SET seq=excluded.seq,summary=excluded.summary,updated=excluded.updated WHERE progress.seq < excluded.seq').bind(device,seq,JSON.stringify({done,stats:clean,finished}),Date.now()).run()
+ await db.prepare('INSERT INTO progress(device,seq,summary,updated) VALUES(?,?,?,?) ON CONFLICT(device) DO UPDATE SET seq=excluded.seq,summary=excluded.summary,updated=excluded.updated WHERE progress.seq < excluded.seq').bind(device,seq,JSON.stringify({done,stats:clean,finished,reading}),Date.now()).run()
  return json({ok:true})
  }
  if(path==='/api/author'){
@@ -81,6 +82,23 @@ async function api(request,db,path){
 export default {async fetch(request,env){
  const url=new URL(request.url)
  const path=url.pathname==='/'?'/index.html':url.pathname
+ if(path==='/api/manuals')return json(manuals)
+ const match=path.match(/^\/manuals\/(1[4-9])$/)
+ if(match){
+ const entry=manuals[match[1]],key='manuals/'+entry.digest
+ if(request.method==='GET'){
+ const obj=await env.BUCKET.get(key)
+ if(!obj)return fail('Manual not loaded',404)
+ return new Response(obj.body,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'private, max-age=3600','X-Content-Type-Options':'nosniff'}})
+ }
+ if(request.method!=='POST'||request.headers.has('oai-authenticated-user-id')||request.headers.has('origin'))return fail('Service only',403)
+ if(Number(request.headers.get('content-length'))!==entry.size)return fail('Check file size')
+ const file=await request.arrayBuffer()
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',file)),n=>n.toString(16).padStart(2,'0')).join('')
+ if(digest!==entry.digest)return fail('Wrong manual archive')
+ await env.BUCKET.put(key,file)
+ return json({stored:entry.version})
+ }
  if(path.startsWith('/api/')){
  if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return fail('Origin denied',403)
  return api(request,env.DB,path)

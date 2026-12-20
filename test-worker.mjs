@@ -22,5 +22,18 @@ assert.equal(snap.revision,3);assert.equal(snap.ready,true)
 assert.equal((await publish(3)).status,409)
 assert.equal((await request('/api/author',{revision:3,lesson:{...lesson,id:'ai-example',name:'Other example'}})).status,201)
 assert.equal((await (await request('/api/author')).json()).ready,false)
-assert.equal((await (await request('/api/lessons')).json()).length,2)
+assert.equal((await (await request('/api/lessons')).json()).length,3)
 console.log('Worker storage, validation, replay and authorization checks passed')
+
+const hot=(await (await request('/api/lessons')).json()).find(l=>l.id==='ai-hot-updates')
+for(const [n,scenario] of hot.routes.entries()){
+ const state=hot.initial.slice()
+ for(const [from,to,label,note,delta] of scenario.slice(1)){
+ assert(from!==to&&state[from]&&state[to]&&label&&note)
+ assert(Object.keys(delta).some(k=>state[k]!==delta[k]))
+ Object.assign(state,delta)
+ }
+ assert.equal(state[4],String(n))
+ assert.equal(state[5],n?'Paid · (9,1)':'Paid · (8,2)')
+}
+console.log('Both HOT routes passed')

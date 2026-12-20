@@ -1,6 +1,10 @@
+import {readFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {request} from '../test-worker.mjs'
 createServer(async(req,res)=>{
+ if(/^\/manuals\/1[4-9]$/.test(req.url)){
+  res.end(readFileSync(process.argv[2]+'/'+req.url.slice(-2)+'.gz'));return
+ }
  const chunks=[]
  for await(const chunk of req)chunks.push(chunk)
  const r=await request(req.url, chunks.length?JSON.parse(Buffer.concat(chunks).toString()):null)

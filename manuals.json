@@ -1,0 +1,38 @@
+{
+  "14": {
+    "pages": 1159,
+    "version": "PostgreSQL 14.25 Documentation",
+    "size": 3185708,
+    "digest": "803c65247590d2f781966a66db0947fcc222e0f6c7e73e4259fc641a7cb8844d"
+  },
+  "15": {
+    "pages": 1169,
+    "version": "PostgreSQL 15.20 Documentation",
+    "size": 3209647,
+    "digest": "afee0af58b5790020119cc4a47713bd8ddd9a37bd2daacb7f198bbc4333ac529"
+  },
+  "16": {
+    "pages": 1170,
+    "version": "PostgreSQL 16.16 Documentation",
+    "size": 3307664,
+    "digest": "23b0fd160f3ecb6023f5e08c77822967ac53b37e676d9abbb17c9f269ab8c265"
+  },
+  "17": {
+    "pages": 1144,
+    "version": "PostgreSQL 17.12 Documentation",
+    "size": 3342178,
+    "digest": "2dd850da74e0d9e32c7e7d2e8a6479bd5994922653ac369bd497178d8a6757a4"
+  },
+  "18": {
+    "pages": 1149,
+    "version": "PostgreSQL 18.7 Documentation",
+    "size": 3401696,
+    "digest": "de0daeee0f9a539bc2568a5910b4e1870e324c87f03cea30bcc0734be3d56e85"
+  },
+  "19": {
+    "pages": 1155,
+    "version": "PostgreSQL 19.0 Documentation",
+    "size": 3408139,
+    "digest": "eb00e6d5d04d6ab196814fe9f26f474fc2fb21c36a9011c322e978fbdbd1c518"
+  }
+}

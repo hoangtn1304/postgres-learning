@@ -24,6 +24,12 @@ function display(){
  stop();stop=()=>{}
  const key=location.hash.slice(1)||data.last
  $('#menu').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')
+ manualTicket++
+ const manual=key.startsWith('manual/')
+ $('#learning').hidden=manual;$('#reader').hidden=!manual
+ if(manual){manualView(key);return}
+ $('#reader').replaceChildren()
+ $('#readHere').hidden=key==='practice'
  $('#practice-notes').hidden=true;$('#quiz').hidden=false;$('#offer').hidden=true
  $('#reason').hidden=true
  if(key==='practice'){
@@ -38,6 +44,7 @@ function display(){
  $('#crumb').textContent=l.group+' / PostgreSQL '+v+' / '+(index+1)+' of '+course.length
  $('h1').textContent=l.title;document.title=l.title+' · Inside Postgres'
  for(const field of ['intro','task','detail','question'])$('#'+field).textContent=l[field]
+ $('#readHere').href='#manual/'+v+'/'+l.doc+'.html'
  $('#reference').href='https://www.postgresql.org/docs/'+v+'/'+l.doc+'.html'
  $('#choices').replaceChildren();$('#feedback').textContent=''
  const updateNext=()=>{
