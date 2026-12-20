@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PostgreSQL · WAL recovery</title><style>body{margin:0;background:#080f1f;display:grid;min-height:100svh;place-items:center}#redolab{width:min(100%,710px)}</style><body><script src="progress.js"></script>
+<div id="redolab">
+<style>
+#redolab{--a:#79efd0;--sub:#b3c8df;--warn:#ffbb96;--blue:#a4c9ff;background:#0c1727;color:#edf4ff;border-radius:17px;overflow:hidden;font:14px/1.45 system-ui}
+#redolab *{box-sizing:border-box}
+#redolab [hidden]{display:none!important}
+#redolab header,#redolab footer,#redolab .line{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+#redolab header{padding:13px 4%;font-weight:650;font-size:16px}
+#redolab small{color:var(--sub);font:12px/1.4 ui-monospace,monospace}
+#redolab button{font:600 13px system-ui;background:#1c3049;border:1px solid #445d78;color:inherit;border-radius:9px;min-height:44px;cursor:pointer;padding:8px 12px}
+#redolab button:hover:not(:disabled){border-color:var(--a)}
+#redolab button:disabled{cursor:default;opacity:.6}
+#redolab button:focus-visible{outline:3px solid white}
+#redolab nav{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:0 4% 12px}
+#redolab nav button{font-size:12px;padding:6px 1px}
+#redolab nav button[aria-pressed=true]{color:var(--a);background:#133a3c;border-color:var(--a);box-shadow:inset 0 -3px var(--a)}
+#redolab main{padding:6px 4% 16px;position:relative;background:radial-gradient(#23354c 1px,transparent 1px) 0 0/16px 16px}
+#redolab .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+#redolab article{background:#192b41;border:1px solid #395471;border-radius:10px;padding:10px;min-width:0}
+#redolab article small{display:block}
+#redolab article b{display:block;font-weight:600}
+#redolab .cells{display:flex;gap:5px;margin:8px 0}
+#redolab .cells span{flex:1;text-align:center;border-radius:5px;background:#101f34;font:600 13px/1.25 monospace;color:#96acc3;padding:8px 1px}
+#redolab .cells .data{background:#12433f;color:var(--a)}
+#redolab .cells .record{background:#203f68;color:var(--blue)}
+#redolab .cells .pending{color:var(--warn);background:#473429}
+#redolab .cells .dead{text-decoration:line-through;opacity:.55}
+#redolab .line{margin-top:9px}
+#redolab #rd-ram.off{opacity:.52}
+#redolab #rd-status{color:var(--a)}
+#redolab .packet{position:absolute;z-index:3;top:0;left:0;pointer-events:none;padding:7px 11px;background:var(--blue);color:#0d2238;border-radius:7px;font:600 13px monospace;box-shadow:0 3px 20px #0b1425}
+#redolab section{padding:14px 4% 18px;background:#16273c}
+#redolab h2{font:650 20px/1.25 system-ui;margin:4px 0}
+#redolab p{margin:5px 0 12px;color:#d2e1f2;min-height:61px}
+#redolab footer{justify-content:flex-start}
+#redolab #rd-go{background:var(--a);color:#0b2233;border-color:transparent}
+#redolab #rd-crash{color:#ffb9b0;border-color:#c5706d;background:#472838}
+#redolab #rd-reset{margin-left:auto}
+#redolab #rd-answer{color:var(--a)}
+@media(max-width:480px){#redolab nav button{font-size:11px}#redolab .pair{gap:6px}#redolab article{padding:7px;font-size:12px}#redolab small,#redolab .cells span{font-size:11px}#redolab button{padding:7px;font-size:12px}#redolab nav{gap:3px}#redolab #rd-reset{margin:0}}
+</style>
+<header>Crash lab · One ticket sold <small id="rd-status"></small></header>
+<nav aria-label="Choose the point before a power loss">
+<button>1 · Update</button><button>2 · Flush<br>update</button><button>3 · Log<br>commit</button><button>4 · Flush<br>commit</button><button>5 · Sync<br>page</button>
+</nav>
+<main>
+<div class="line"><small>MEMORY</small><small id="rd-mem"></small></div>
+<div class="pair" id="rd-ram">
+<article id="rd-page"><b>Shared page C</b><div class="cells"></div><small></small></article>
+<article id="rd-buf"><b>Pending WAL</b><div class="cells"></div><small></small></article>
+</div>
+<div class="line"><small>DURABLE STORAGE</small><small>Last checkpoint · 100</small></div>
+<div class="pair">
+<article id="rd-file"><b>Data file · page C</b><div class="cells"></div><small></small></article>
+<article id="rd-log"><b>WAL file</b><div class="cells"></div><small></small></article>
+</div>
+</main>
+<section aria-live="polite"><div class="line"><small id="rd-phase"></small><small id="rd-answer"></small></div>
+<h2></h2><p></p>
+<footer><button id="rd-go"></button><button id="rd-crash">⚡ Crash now</button><button id="rd-reset">Reset</button></footer></section>
+<script>
+(()=>{
+const root=document.getElementById('redolab'),q=s=>root.querySelector(s),id=s=>q('#rd-'+s),put=(s,v)=>id(s).textContent=v
+const choices=[...root.querySelectorAll('nav button')]
+let point=0,phase=0,epoch=0,busy=false
+const running=[
+['The sale is in memory','Stock changes from 8 to 7. PostgreSQL keeps both row versions on page C and creates an UPDATE record at log position 120. Nothing new is durable yet.','Flush update'],
+['The change is logged, but uncommitted','The UPDATE record is durable. Can recovery put the 7 back on the page even though the sale never committed? Crash here to find out.','Log commit'],
+['COMMIT is still in memory','The backend appended a COMMIT record at 140. In this scenario power fails before those bytes reach durable storage. The client has received no confirmation.','Flush commit'],
+['The client hears “committed”','COMMIT is durable. The table file still shows 8. Crash here to see how PostgreSQL can keep its promise to the client even with an old data file.','Sync data page'],
+['The updated page is durable too','The page was written and synced after commit. Its page LSN is already 120. The last completed checkpoint is still at 100. Will recovery apply the same update twice?','Crash now']
+]
+function card(key,cells,note){
+const el=id(key)
+el.querySelector('.cells').innerHTML=cells.map(([v,css])=>'<span class="'+css+'">'+v+'</span>').join('')
+el.querySelector('small').textContent=note
+}
+const blank=['—',''],old=['8','data'],upd=['U 120','record'],commit=['C 140','record']
+function render(){
+const u=point>=1,c=point>=3,s=point===4,live=phase===0,loaded=phase>=3,known=phase>=4
+const RAM=live||loaded,changed=live||loaded&&u
+const status=['Running','Power off','Restarting','Redo','Recovery','Online']
+put('status',status[phase]);id('status').style.color=phase===1?'#ffaaa1':'var(--a)'
+choices.forEach((b,i)=>{b.setAttribute('aria-pressed',String(point===i));b.disabled=!live||busy})
+put('mem',live?(c?'Commit acknowledged':'No success reply'):phase===1?'Volatile state lost':phase===2?'Fresh buffers':known?'Transaction resolved':'Checking page C')
+id('ram').classList.toggle('off',phase===1)
+card('page',!RAM?[blank,blank]:changed?[[8,known&&c?'dead':'data'],[7,known?c?'data':'dead':'pending']]:[old,blank],!RAM?'Empty':changed?(known?'Visible stock '+(c?7:8):'Page LSN 120'):'Page LSN 100')
+card('buf',[live&&!u?upd:blank,live&&point===2?commit:blank],live&&(!u||point===2)?'Awaiting flush':'No pending records')
+card('file',s?[old,[7,'data']]:[old,blank],'Page LSN '+(s?120:100))
+card('log',[u?upd:blank,c?commit:blank],'Flushed to '+(c?140:u?120:100))
+const seq=[running[point],
+['Power lost','Memory is gone. Only the durable data page and WAL survive in this model. Before restarting, predict whether a customer will see 8 tickets or 7.','Restart PostgreSQL'],
+['Find the redo starting point','PostgreSQL reads the last checkpoint information. In this example recovery starts scanning WAL from 100. '+(u?'It finds an UPDATE ending at 120.':'No later WAL record survived.'),'Check page C'],
+[!u?'No update to replay':s?'Skip the page update':'Replay the page update',!u?'The surviving page still holds 8. The change was lost with memory.':s?'Page C already has LSN 120. The ordinary update at 120 is already reflected on the page. Recovery skips applying it again.':'Page LSN 100 is behind 120. Redo reconstructs the update in shared memory, even before the transaction outcome is known. Both row versions are now present.','Check transaction outcome'],
+[c?'COMMIT found at 140':'No durable COMMIT',c?'The transaction committed. Its new version is visible to a fresh query. The older version can be reclaimed later.':u?'The transaction never committed. Its new row version stays physically present but invisible. The old row remains visible. Vacuum can reclaim the abandoned version later.':'Neither the update nor its commit survived. The original row is still visible.','Run SELECT'],
+['Stock after restart · '+(c?7:8),c?(s?'The page was already current and the commit was durable. The sale appears exactly once.':'WAL restored the missing page change. The durable commit makes the new row visible even while the data file still shows the old page.'):u?'Recovery replayed an update that no customer can see. A durable update alone does not commit a sale.':'The original 8 tickets remain. Now compare a crash after the commit flush.',c?'Compare before flush':'Compare after flush']]
+const [title,desc,label]=seq[phase]
+put('phase',live?'SALE · '+(point+1)+' / 5':'RECOVERY · '+phase+' / 5')
+put('answer',phase===5?'SELECT · '+(c?7:8):'')
+q('h2').textContent=title;q('p').textContent=desc;put('go',label)
+id('crash').hidden=!live||s;id('crash').disabled=id('go').disabled=busy
+}
+async function fly(a,b,text){
+const main=q('main'),base=main.getBoundingClientRect(),g=document.createElement('div')
+g.className='packet';g.textContent=text;main.append(g)
+const pos=k=>{const r=id(k).getBoundingClientRect();return 'translate('+(r.left-base.left+r.width/2-g.offsetWidth/2)+'px,'+(r.top-base.top+r.height/2-g.offsetHeight/2)+'px)'}
+await g.animate([{transform:pos(a)},{transform:pos(b)}],{duration:matchMedia('(prefers-reduced-motion: reduce)').matches?20:970,easing:'ease-in-out',fill:'forwards'}).finished;g.remove()
+}
+function save(){window.lessonProgress?.setWidgetState?.({privateContent:{point,phase},modelContent:null})?.catch(()=>{})}
+function settle(){busy=false;render();save()}
+function restore(p,r){epoch++;root.querySelectorAll('.packet').forEach(e=>e.remove());id('ram').getAnimations().forEach(a=>a.cancel());point=Number.isInteger(p)&&p>=0&&p<5?p:0;phase=Number.isInteger(r)&&r>=0&&r<6?r:0;busy=false;render()}
+async function next(crash=false){
+if(busy)return
+const t=epoch;busy=true;render()
+if(!phase&&(crash||point===4)){
+const a=id('ram').animate([{opacity:1},{opacity:0}],{duration:340})
+await a.finished.catch(()=>{});if(t!==epoch)return;phase=1
+}else if(!phase){
+const [a,b,label]=[['buf','log','UPDATE 120'],['page','buf','COMMIT 140'],['buf','log','COMMIT 140'],['page','file','Sync C']][point]
+if(point===1)await fly('mem','buf',label);else await fly(a,b,label)
+if(t!==epoch)return;point++
+}else if(phase===5){point=point>=3?2:3;phase=0}
+else{
+if(phase===1)await fly('log','mem','Start · 100')
+if(phase===2){
+await fly('file','page',point===4?'Page · 120':'Page · 100')
+if(t!==epoch)return
+card('page',point===4?[old,[7,'data']]:[old,blank],point===4?'Page LSN 120':'Page LSN 100')
+if(point>=1)await fly('log','page',point===4?'120 · skip':'Redo · 120')
+}
+if(phase===3)await fly('log','page',point>=3?'Committed':'No commit')
+if(phase===4)await fly('page','mem',point>=3?'Stock 7':'Stock 8')
+if(t!==epoch)return;phase++
+}
+settle()
+}
+choices.forEach((b,i)=>b.onclick=()=>{restore(i,0);save()})
+id('go').onclick=()=>next();id('crash').onclick=()=>next(true);id('reset').onclick=()=>{restore(0,0);save()}
+const initial=window.lessonProgress?.widgetState?.privateContent
+restore(initial?.point,initial?.phase)
+window.addEventListener('openai:set_globals',e=>{const s=e.detail?.globals?.widgetState?.privateContent;if(!busy&&s)restore(s.point,s.phase)})
+})()
+</script>
+</div>
+<script src="inside.js"></script></body></html>

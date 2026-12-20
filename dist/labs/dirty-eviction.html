@@ -1,0 +1,137 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dirty page eviction</title><style>body{margin:0;background:#080f1f;display:grid;min-height:100svh;place-items:center}#walstory{width:min(100%,700px)}</style><body><script src="progress.js"></script>
+<div id="walstory">
+<style>
+#walstory{--green:#80ebce;--yellow:#ffd08a;--blue:#a5caff;--sub:#b5c9e2;background:#0b1626;color:#eef5ff;border-radius:18px;overflow:hidden;font:14px/1.45 system-ui}
+#walstory *{box-sizing:border-box}
+#walstory header,#walstory footer,#walstory .line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#walstory header{padding:14px 4%;background:#16273d;font-size:16px;font-weight:650}
+#walstory small{font:12px/1.4 ui-monospace,monospace;color:var(--sub)}
+#walstory main{display:grid;position:relative;grid-template-columns:1fr 1fr;gap:29px 8%;padding:14px 4%;background:radial-gradient(#25364f 1px,transparent 1px) 0 0/17px 17px}
+#walstory button{background:#182940;color:inherit;font:600 14px system-ui;cursor:pointer;border:1px solid #435976;border-radius:10px;padding:9px 12px;min-height:44px}
+#walstory button:focus-visible{outline:3px solid white}
+#walstory button:hover:not(:disabled){border-color:var(--green)}
+#walstory main button{position:relative;min-width:0;padding:10px 6px}
+#walstory main button.hot{border-color:var(--green);box-shadow:0 0 0 2px #80ebce20}
+#walstory main button.hot:after{content:'↓';position:absolute;right:6px;top:-10px;color:#0b1626;background:var(--green);border-radius:50%;width:20px;line-height:20px}
+#walstory main small{display:block;margin-top:4px}
+#walstory .tile{display:block;font:600 14px/1.5 monospace;border-radius:5px;background:#102035;color:var(--green);padding:6px 2px;margin-top:7px}
+#walstory .stale{color:var(--yellow);background:#463421}
+#walstory .log{color:var(--blue);background:#16203a}
+#walstory svg{pointer-events:none;position:absolute;inset:0;width:100%;height:100%}
+#walstory .packet{pointer-events:none;z-index:4;position:absolute;left:0;top:0;background:var(--yellow);color:#0b1626;padding:5px 10px;border-radius:6px;font:bold 13px monospace;box-shadow:0 0 18px #efb76555}
+#walstory section{background:#16273d;padding:16px 4%}
+#walstory h2{font:650 20px/1.25 system-ui;margin:7px 0}
+#walstory p{color:#d1deed;margin:5px 0 13px;min-height:60px}
+#walstory footer{justify-content:flex-start}
+#walstory footer button:first-child{background:var(--green);color:#0d2234;border-color:transparent}
+#walstory #ws-reset{margin-left:auto}
+#walstory #ws-phase{color:var(--green)}
+#walstory .lane{padding:10px 4%;background:#101e31;color:var(--sub);font:12px/1.5 monospace}
+#walstory .lane b{color:var(--yellow)}
+@media(max-width:460px){#walstory main{gap:25px 7%;padding:14px 3%}#walstory button{font-size:12px;padding:8px}#walstory .tile{font-size:12px}#walstory small{font-size:11px}#walstory #ws-reset{margin-left:0}}
+</style>
+<header>Evicting a dirty page <small>PostgreSQL 17</small></header>
+<main>
+<button id="ws-be">Backend<small></small></button>
+<button id="ws-bg">Background writer<small></small></button>
+<button id="ws-frame">Shared buffer · F3<span class="tile"></span><small></small></button>
+<button id="ws-wal">WAL buffers<span class="tile log"></span><small></small></button>
+<button id="ws-file">Table file<span class="tile"></span><small></small></button>
+<button id="ws-log">WAL file<span class="tile log"></span><small></small></button>
+<svg aria-hidden="true"></svg>
+</main>
+<div class="lane"></div>
+<section aria-live="polite"><div class="line"><small id="ws-phase"></small><small id="ws-cost"></small></div><h2></h2><p></p><footer><button id="ws-go"></button><button id="ws-alt"></button><button id="ws-reset">Restart</button></footer></section>
+<script>
+(()=>{
+const root=document.getElementById('walstory'),q=s=>root.querySelector(s),el=k=>q('#ws-'+k),svg=q('svg'),ids=['be','bg','frame','wal','file','log']
+const hints={be:'The backend runs a client’s query. If it runs out of clean frames, it may have to write a dirty page itself.',bg:'The background writer looks ahead for reusable dirty pages and cleans some of them. It does not evict them.',frame:'One shared frame holds one 8 KiB page. Dirty means its contents have changed since the last write.',wal:'Write-ahead log records describe changes. Inserting a record into memory alone does not make it durable.',file:'This shows the file as seen through the OS cache. A successful write can leave bytes in the kernel until a later sync.',log:'The flush position tells us how far the log is durable. It must cover the page’s log sequence number (LSN) before a data write.'}
+let stage,early,flushed,busy,serial=0,actions
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+function lines(){
+const base=svg.getBoundingClientRect()
+svg.innerHTML=['be frame','bg frame','frame file','wal log','frame wal'].map(pair=>{
+const [a,b]=pair.split(' ').map(k=>el(k).getBoundingClientRect())
+const x=r=>r.left+r.width/2-base.left
+let path='M'+x(a)+' '+(a.bottom-base.top)+' V'+((a.bottom+b.top)/2-base.top)+' H'+x(b)+' V'+(b.top-base.top)
+if(pair==='frame wal')path='M'+(a.right-base.left)+' '+(a.top+a.height/2-base.top)+' H'+(b.left-base.left)
+return '<path d="'+path+'" stroke="#577392" stroke-width="1.7" stroke-dasharray="4 4" fill="none"/>'
+}).join('')
+}
+function panel(k,status,value){
+const n=el(k);n.querySelector('small').textContent=status
+if(value)n.querySelector('span').textContent=value
+}
+function draw(){
+if(!busy)window.lessonProgress?.setWidgetState({privateContent:{stage,early,flushed}}).catch(()=>{})
+const dirty=stage>0&&stage<5,done=stage===6,who=early?'Background writer':'Backend'
+panel('be',stage===0?'Update stock':done?'G loaded':stage<2?'Update finished':early?(stage===5?'Ready to read G':'Other work'):'Waiting for G')
+panel('bg',early&&stage>=2?(stage<5?'Cleaning C':'Write complete'):'Idle')
+panel('frame',done?'Clean · usage 1':stage===0?'Clean · usage 1':stage===1?'Dirty · usage 1':stage<5?'Dirty · selected':'Clean · reusable',done?'G · 8 KiB':'C · stock '+(stage?7:8))
+el('frame').querySelector('span').classList.toggle('stale',dirty)
+panel('file',stage>=5?'Write accepted':'Original page','C · stock '+(stage>=5?7:8))
+panel('wal',stage?(flushed?'Flush complete':'Flush pending'):'No new record',stage?'C · LSN 120':'LSN 100')
+panel('log','Durable through','LSN '+(flushed?120:100))
+q('.lane').innerHTML=stage===0?'Full pool · A B <b>C</b> D E F':done?'Full pool · A B <b>G</b> D E F':stage===1?'Page C · LSN 120 · unpinned':flushed?'<b>120 ≥ 120</b> · WAL requirement satisfied':'<b>100 &lt; 120</b> · data write blocked'
+const scenes=[
+['Make a change','A sale reduces stock from 8 to 7. Update page C in memory and record the change in the write-ahead log (WAL). Watch the two files below.','be','Update C'],
+['Who reaches C first?','C is dirty. Time passes and the clock sweep lowers its usage to zero. Let the background writer clean it first, or request G now and make the backend find a victim.','bg','Run background writer','be','Request G now'],
+[early?'Clean ahead of demand':'The backend needs this frame',early?'The background writer found C unpinned at usage zero. It can clean C while the backend does other work. Check whether the data write is safe.':'The clock hand picked C at usage zero. The backend must clean C before it can reuse the frame for G. Check whether it can write C yet.','file','Try writing C'],
+['The WAL must go first','C’s page LSN is 120, but the durable log ends at 100. The '+who.toLowerCase()+' must ensure WAL is flushed through 120. Try the table file again or flush the log.','wal','Flush WAL'],
+['Now the page can be written','The log now covers C. The '+who.toLowerCase()+' can write all 8 KiB to the table file. The OS may cache this write. A later sync makes the data file durable.','frame','Write C to file'],
+[early?'Clean and still in memory':'The backend finished the write',early?'Cleaning did not evict C. Now request G. The clock hand can reuse C’s frame without making the requesting backend write it first.':'C is clean now. The waiting backend can finally reuse frame 3. Load G and watch C disappear from shared buffers.','be',early?'Request G':'Load G'],
+[early?'G arrived without a cleanup wait':'G waited for the write',early?'The background writer did the work ahead of time. The backend still had to read G. Compare what happens when the backend gets there first.':'The backend had to flush WAL and write C before reading G. Try the other timing to move that work off the query’s path.','be',early?'Try backend first':'Try writer first']
+]
+const [title,body,target,label,alt,other]=scenes[stage]
+actions=[target,alt]
+ids.forEach(k=>el(k).classList.toggle('hot',actions.includes(k)))
+q('h2').textContent=title;q('p').textContent=body;el('phase').textContent=stage<2?'UPDATE':early?'WRITER FIRST':'BACKEND FIRST'
+el('cost').textContent='Backend page writes · '+Number(stage>=5&&!early)
+el('go').textContent=label;el('alt').hidden=!alt;el('alt').textContent=other||''
+el('go').disabled=el('alt').disabled=busy;lines()
+}
+async function fly(a,b,label,blue=false){
+const origin=q('main').getBoundingClientRect(),g=document.createElement('div')
+g.className='packet';g.textContent=label;if(blue)g.style.background='#a5caff'
+q('main').append(g)
+const pos=k=>{const r=el(k).getBoundingClientRect();return 'translate('+(r.left+r.width/2-origin.left-g.offsetWidth/2)+'px,'+(r.top+r.height/2-origin.top-g.offsetHeight/2)+'px)'}
+await g.animate([{transform:pos(a)},{transform:pos(b)}],{duration:reduced?50:1100,easing:'ease-in-out',fill:'forwards'}).finished;g.remove()
+}
+async function act(k){
+if(busy)return
+if(!actions.includes(k)){
+if(stage===3&&k==='file'){
+q('p').textContent='Still blocked. Writing C first could leave a changed data page without durable recovery records after a crash. Flush WAL through 120.'
+el('file').animate([{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:180})
+}else q('p').textContent=hints[k]
+return
+}
+const t=serial;busy=true;el('go').disabled=el('alt').disabled=true
+if(stage===0)await Promise.all([fly('be','frame','8 · 7'),fly('be','wal','LSN 120',true)])
+else if(stage===1){early=k==='bg';await fly(k,'frame',early?'Inspect C':'Need G')}
+else if(stage===2){await fly('frame','log','Check 120',true)}
+else if(stage===3){await fly('wal','log','Flush 120',true);if(t===serial)flushed=true}
+else if(stage===4)await fly('frame','file','C · 8 KiB')
+else if(stage===5){
+if(early)await fly('be','frame','Need G')
+if(t!==serial)return
+panel('file','Read requested','G · 8 KiB')
+await fly('file','frame','G · 8 KiB',true)
+}else{
+early=!early;flushed=false;stage=1;draw();await fly(early?'bg':'be','frame',early?'Inspect C':'Need G')
+}
+if(t!==serial)return
+stage++;busy=false;draw()
+}
+function reset(){serial++;stage=0;early=flushed=busy=false;root.querySelectorAll('.packet').forEach(g=>g.remove());draw()}
+ids.forEach(k=>el(k).onclick=()=>act(k))
+el('go').onclick=()=>act(actions[0]);el('alt').onclick=()=>act(actions[1]);el('reset').onclick=reset
+const prior=window.lessonProgress?.widgetState?.privateContent
+if(prior&&Number.isInteger(prior.stage)){
+ ;({stage,early,flushed}=prior);busy=false;draw()
+}else reset()
+new ResizeObserver(lines).observe(q('main'))
+})()
+</script>
+</div>
+<script src="inside.js"></script></body></html>

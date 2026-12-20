@@ -1,0 +1,142 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inside a page read</title><style>body{margin:0;background:#080f1f;display:grid;min-height:100svh;place-items:center}#pgr{width:min(100%,740px)}</style><body><script src="progress.js"></script>
+<div id="pgr">
+<style>
+#pgr{font:14px/1.4 system-ui;color:#eff5fe;background:#0d1725;border-radius:16px;overflow:hidden;--a:#70edc5;--l:#344963;--s:#a8bfd6}
+#pgr *{box-sizing:border-box}
+#pgr header,#pgr footer,#pgr .line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#pgr header{padding:14px 4%;font-weight:650;font-size:16px}
+#pgr small,#pgr code{font:12px/1.4 ui-monospace,monospace;color:var(--s)}
+#pgr main{display:grid;gap:15px;position:relative;padding:0 4% 14px}
+#pgr button{font:inherit;color:inherit;background:#172639;border:1px solid var(--l);border-radius:10px;cursor:pointer;padding:9px 12px;text-align:left;min-height:44px}
+#pgr button:focus-visible{outline:3px solid white}
+#pgr button:hover{border-color:#a8bfd6}
+#pgr button:disabled{cursor:default}
+#pgr main button{position:relative;width:100%;display:block;min-width:0}
+#pgr main button+button:before{content:'';position:absolute;width:2px;height:15px;background:#4b6686;top:-16px;left:50%}
+#pgr button.on{border-color:var(--a);box-shadow:0 0 0 2px #70edc51f}
+#pgr .on b:before{content:'▶ ';color:var(--a);font-size:11px}
+#pgr b{font-weight:600}
+#pgr .grid{display:grid;grid-template-columns:1fr 3.7fr 1fr;gap:6px;margin-top:7px}
+#pgr .slot{border:1px solid #3f5775;border-radius:5px;display:grid;place-items:center;color:#b3cce4;background:#112032;min-height:34px;font:12px monospace}
+#pgr .page{display:grid;grid-template-columns:14fr 18fr 17fr 17fr 17fr 17fr;gap:2px;width:100%;padding:3px;background:#24364e;border-radius:5px;min-height:34px}
+#pgr .page em{display:grid;place-items:center;text-align:center;background:#315782;color:#e0efff;border-radius:3px;font:600 12px monospace}
+#pgr .page em:first-child{background:#73549b}
+#pgr .page em:nth-child(2){background:#806031}
+#pgr .page em:nth-child(3){background:repeating-linear-gradient(135deg,#192839 0 4px,#283c54 4px 6px);color:#b5c9de}
+#pgr .page em.read{background:var(--a);color:#0e2330}
+#pgr .page em.match{box-shadow:inset 0 0 0 2px var(--a);color:var(--a);background:#174a46}
+#pgr .page em.skip{opacity:.48}
+#pgr .middle{width:100%;position:relative;display:grid;align-items:stretch}
+#pgr .middle>*{grid-area:1/1}
+#pgr .ghost{position:absolute;pointer-events:none;z-index:5;box-shadow:0 0 16px #70edc575;border:1px solid var(--a);border-radius:6px;display:grid;place-items:center;background:#144139;color:var(--a);font:bold 13px monospace}
+#pgr .bench{display:flex;gap:6px;align-items:center;margin-top:8px}
+#pgr .bench span{flex:1;text-align:center;background:#0e1a2b;padding:6px 2px;border-radius:5px;font:12px monospace}
+#pgr section{background:#172639;padding:15px 4%}
+#pgr h2{font:600 20px/1.25 system-ui;margin:5px 0}
+#pgr p{color:#c6d7e7;margin:6px 0 14px;min-height:3em}
+#pgr #pr-go{background:var(--a);color:#102430;font-weight:650}
+#pgr #pr-info,#pgr #pr-count{color:var(--a)}
+#pgr #pr-speed{font:12px monospace}
+@media(max-width:520px){#pgr .grid{grid-template-columns:1fr 6fr 1fr;gap:3px}#pgr .page em,#pgr .slot{font-size:10px}#pgr main button{padding:8px}#pgr .bench span{font-size:11px}#pgr small{font-size:11px}#pgr .line{gap:3px}#pgr footer{gap:4px}#pgr footer button{padding:8px}}
+</style>
+<header>Inside a page read <small>PostgreSQL 17 · 8 KiB</small></header>
+<main>
+<button id="pr-disk"><div class="line"><b>Storage · users</b><small>Block 1 on disk</small></div><div class="grid"><span class="slot">B0</span><div class="middle"></div><span class="slot">B2</span></div></button>
+<button id="pr-os"><div class="line"><b>OS page cache</b><small id="pr-osstate">Cold</small></div><div class="grid"><span></span><div class="middle"><span class="slot">No cached bytes</span></div></div></button>
+<button id="pr-buffer"><div class="line"><b>Shared buffers</b><small id="pr-info">Frame 2 · free</small></div><div class="grid"><span class="slot">B0</span><div class="middle"><span class="slot" id="pr-slot">Free frame</span></div><span class="slot">B2</span></div></button>
+<button id="pr-cpu"><div class="line"><b>Backend · executor</b><small id="pr-filter">Filter · id = 7</small></div><div class="bench"><span id="pr-pin">Pins 0</span><span id="pr-test">Idle</span><span id="pr-result">Result —</span></div></button>
+</main>
+<section aria-live="polite"><div class="line"><small id="pr-count"></small><small id="pr-metric"></small></div><h2></h2><p></p><footer><button id="pr-go"></button><button id="pr-speed">Speed 1×</button><button id="pr-reset">Restart</button></footer></section>
+<script>
+(()=>{
+const root=document.getElementById('pgr'),q=s=>root.querySelector(s),id=s=>q('#pr-'+s),put=(s,v)=>id(s).textContent=v
+const parts=['disk','os','buffer','cpu'],page='<div class="page"><em>Hdr</em><em>1·2·3</em><em>Free</em><em>9</em><em>7</em><em>5</em></div>'
+const mid=k=>id(k).querySelector('.middle')
+for(const k of parts.slice(0,3))mid(k).insertAdjacentHTML('beforeend',page)
+const rows=[...mid('buffer').querySelectorAll('em')].slice(3).reverse()
+const scenes=[
+['cpu','A scan needs block 1','The executor is scanning users for id 7. It just finished block 0. Ask the buffer manager for the next 8 KiB page.','Request block 1'],
+['buffer','Miss · reserve a frame','Blocks 0 and 2 are in memory. Block 1 is missing. Reserve the free frame and pin it so another backend cannot reuse it during the read.','Pin frame 2'],
+['disk','Read from storage','The OS cache is cold in this example. Read block 1 into the OS cache. Watch the original stay on disk as the copy arrives.','Read from disk'],
+['os','Copy into PostgreSQL','The OS now has the bytes. Copy the entire page into the reserved frame. Other backends must wait for this read to finish before using it.','Copy 8 KiB'],
+['buffer','Look inside the page','Hdr is the page header. The gold numbers are line pointers. They locate rows stored from the end of the page inward. Follow them in order.','Trace pointers'],
+['cpu','Test each visible row','All three rows are visible here. The executor reads them in place, checks id = 7 and keeps only the matching name. Watch the filter below the page.','Scan rows'],
+['buffer','Release the pin','The scan finished this page. Releasing the pin lets PostgreSQL reuse the frame later. Does that remove the page immediately?','Unpin'],
+['cpu','Try a different row','Block 1 stayed in memory. A second scan now needs id 9 on the same page. Watch which layers it can skip.','Request block 1'],
+['buffer','Hit · reuse the same page','The buffer manager found block 1 and pinned it. Scan the same bytes with a different filter. Neither the OS nor the disk needs another request.','Scan for 9'],
+['cpu','Two answers from one page read','Ada and Lin came from the same cached page. Each query still evaluated its own filter. The second scan released its pin and left the page available.','Replay']
+]
+let step=0,speed=1,busy=false,run=0
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+function render(){
+const [target,title,body,action]=scenes[step]
+for(const k of parts)id(k).classList.toggle('on',k===target)
+for(const [k,visible] of [['os',step>=3],['buffer',step>=4]]){
+mid(k).querySelector('.page').style.visibility=visible?'visible':'hidden'
+mid(k).querySelector('.slot').style.visibility=visible?'hidden':'visible'
+}
+put('slot',step>=2?'Reserved · I/O pending':'Free frame')
+put('osstate',step>=3?'Block 1 cached':'Cold')
+put('info','Frame 2 · '+(step<2?'free':step<4?'loading':step===8?'hit':'valid'))
+put('pin','Pins '+Number(step>=2&&step<=6||step===8))
+put('filter','Filter · id = '+(step>=7?9:7))
+put('test',step===1?'Miss':step===8?'Hit':step===6||step===9?'Done':'Idle')
+put('result','Result '+(step===9?'Lin':step===6?'Ada':'—'))
+rows.forEach((r,i)=>r.className=step===6&&i===1||step===9&&i===2?'match':'')
+put('count',step===9?'COMPLETE':'STEP '+(step+1)+' / 9')
+put('metric','Block 1 · disk reads '+Number(step>=3))
+q('h2').textContent=title;q('p').textContent=body;put('go',action);put('speed','Speed '+speed+'×')
+id('go').disabled=false
+}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms/speed))
+async function fly(a,b,label,duration){
+const box=q('main').getBoundingClientRect(),from=a.getBoundingClientRect(),to=b.getBoundingClientRect()
+const g=document.createElement('div');g.className='ghost'
+if(label==='page')g.innerHTML=page;else g.textContent=label
+const w=label==='page'?from.width:label.length>3?94:32,h=label==='page'?from.height:28
+Object.assign(g.style,{left:from.left+from.width/2-box.left-w/2+'px',top:from.top+from.height/2-box.top-h/2+'px',width:w+'px',height:h+'px'})
+q('main').append(g)
+const x=to.left+to.width/2-from.left-from.width/2,y=to.top+to.height/2-from.top-from.height/2
+const anim=g.animate([{transform:'translate(0,0)'},{transform:'translate('+x+'px,'+y+'px)'}],{duration:reduced?100:duration/speed,easing:'ease-in-out',fill:'forwards'})
+await anim.finished;g.remove()
+}
+async function play(){
+if(busy)return
+if(step===9){reset();return}
+busy=true;const t=run;id('go').disabled=true;put('go','Playing…')
+if(step===0||step===7)await fly(id('test'),mid('buffer'),'users · 1',1050)
+if(step===1){put('pin','Pins 1');put('slot','Reserved');await wait(550)}
+if(step===2)await fly(mid('disk'),mid('os'),'page',1600)
+if(step===3)await fly(mid('os'),mid('buffer'),'page',1600)
+if(step===4){
+for(const [i,r] of rows.entries()){
+put('test','Slot '+(i+1));await fly(mid('buffer').querySelectorAll('em')[1],r,String(i+1),690)
+if(t!==run)return
+r.className='read';await wait(360);if(t!==run)return;r.className=''
+}}
+if(step===5||step===8){
+const target=step===5?'7':'9'
+for(const r of rows){
+const key=r.textContent,yes=key===target
+r.className='read';put('test',key+' = '+target+'?');await wait(600);if(t!==run)return
+r.className=yes?'match':'skip';put('test',yes?'Match':'Skip '+key)
+if(yes){const name=key==='7'?'Ada':'Lin';await fly(r,id('result'),name,800);if(t!==run)return;put('result',name)}
+await wait(420);if(t!==run)return
+}}
+if(step===6){put('pin','Pins 0');await wait(650)}
+if(t!==run)return
+step++;busy=false;render();save()
+}
+const details={disk:'The file keeps its original page. The blue numbers represent row IDs, not byte offsets.',os:'The OS can cache file bytes independently of PostgreSQL. This strip groups the bytes for one database block.',buffer:'Each frame holds one database page. A pin prevents replacement while a backend uses it.',cpu:'The backend runs the plan. It can inspect a pinned page directly in shared memory.'}
+for(const k of parts)id(k).onclick=()=>{if(!busy){if(k===scenes[step][0])play();else q('p').textContent=details[k]}}
+function save(){window.lessonProgress?.setWidgetState?.({privateContent:{step,speed},modelContent:null})?.catch(()=>{})}
+function restore(s){run++;busy=false;root.querySelectorAll('.ghost').forEach(g=>g.remove());step=Number.isInteger(s?.step)&&scenes[s.step]?s.step:0;speed=[.5,1,2].includes(s?.speed)?s.speed:1;render()}
+function reset(){restore({step:0,speed});save()}
+id('go').onclick=play;id('reset').onclick=reset
+id('speed').onclick=()=>{speed=speed===1?.5:speed===.5?2:1;put('speed','Speed '+speed+'×');save()}
+restore(window.lessonProgress?.widgetState?.privateContent)
+window.addEventListener('openai:set_globals',e=>{if(!busy&&e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState.privateContent)})
+})()
+</script>
+</div>
+<script src="inside.js"></script></body></html>

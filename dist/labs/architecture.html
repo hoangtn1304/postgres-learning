@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inside PostgreSQL</title><style>body{margin:0;background:#080f1f;display:grid;min-height:100svh;place-items:center}#pgjourney{width:min(100%,760px)}</style><body><script src="progress.js"></script>
+<div id="pgjourney">
+<style>
+#pgjourney{font:15px/1.45 system-ui;color:#e6f0fa;background:#101928;border-radius:17px;overflow:hidden;--lit:#62e3c1;--mut:#acc1d8}
+#pgjourney *{box-sizing:border-box}
+#pgjourney header,#pgjourney footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#pgjourney header{padding:15px 4%;font-weight:650}
+#pgjourney small{font:600 11px/1.4 monospace;letter-spacing:1px;color:var(--mut)}
+#pgjourney main{display:grid;position:relative;grid-template-columns:1fr 1fr;gap:38px 12%;padding:12px 4% 20px;background:radial-gradient(#243449 1px,transparent 1px) 0 0/15px 15px}
+#pgjourney button{cursor:pointer;font:600 14px/1.25 system-ui;color:inherit;background:#1b2b41;border:1px solid #455c76;border-radius:10px;padding:10px 4px;min-height:46px;position:relative;min-width:0}
+#pgjourney button:hover{border-color:#d1e3fc}
+#pgjourney button:focus-visible{outline:3px solid white}
+#pgjourney button.active{border-color:var(--lit);background:#123b3e;box-shadow:0 0 0 3px #62e3c121;color:var(--lit)}
+#pgjourney button.active:after{content:'↓';position:absolute;right:5px;top:-12px;color:#0b2531;background:var(--lit);width:21px;line-height:21px;border-radius:50%}
+#pgjourney button span{display:block;color:#b6cbe0;font:12px/1.4 monospace;margin-top:5px}
+#pgjourney .backend{grid-column:1/-1;background:#142237;border:1px dashed #53708f;border-radius:13px;padding:12px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 6%}
+#pgjourney .backend small{grid-column:1/-1}
+#pgjourney .wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#pgjourney .slots{display:flex;gap:4px;justify-content:center;margin:9px auto 2px}
+#pgjourney i{display:block;width:17%;height:10px;border:1px solid #62809f;border-radius:2px}
+#pgjourney .loaded i:first-child{background:var(--lit)}
+#pgjourney #pj-file i{background:#97b8fc}
+#pgjourney section{padding:17px 4% 20px;border-top:1px solid #344761;background:#172438}
+#pgjourney h2{font:600 21px/1.3 system-ui;margin:5px 0}
+#pgjourney p{margin:7px 0 13px;color:#c7d6e5;min-height:3em}
+#pgjourney footer button{padding:8px 14px}
+#pgjourney strong{color:var(--lit);font-size:14px}
+#pgjourney code{display:block;padding:10px 4%;background:#0b1422;color:#b5cbff;font:13px/1.5 monospace}
+@media(max-width:480px){#pgjourney button{font-size:12px}#pgjourney button span{font-size:11px}#pgjourney .backend{padding:10px 5px}#pgjourney main{gap:32px 8%}}
+</style>
+<header>Inside PostgreSQL <small>17  /  READ PATH</small></header>
+<code>SELECT name FROM users WHERE id = 7;</code>
+<main>
+<button id="pj-client">Client app<span>Offline</span></button>
+<button id="pj-server">Postmaster<span>Listening</span></button>
+<div class="backend" id="pj-process"><small id="pj-session">BACKEND PROCESS · NOT STARTED</small>
+<button id="pj-parse">Parser<span>+ rewrite</span></button>
+<button id="pj-plan">Planner<span>Idle</span></button>
+<button id="pj-run">Executor<span>Idle</span></button></div>
+<button id="pj-file">Table file<span>users · 1 page</span><div class="slots"><i></i></div></button>
+<button id="pj-cache">Shared buffers<span>Empty</span><div class="slots"><i></i><i></i><i></i><i></i></div></button>
+<svg class="wires" aria-hidden="true"></svg>
+</main>
+<section aria-live="polite"><small id="pj-step"></small><h2></h2><p></p><footer><strong></strong><button id="pj-reset">Restart</button></footer></section>
+<script>
+(()=>{
+const root=document.getElementById('pgjourney'),get=s=>root.querySelector(s),el=id=>get('#pj-'+id),svg=get('svg'),nodes=[...root.querySelectorAll('main button')]
+const story=[
+['client','Open a connection','Your app needs the name of user 7. Send a connection request to the PostgreSQL server.','Connect'],
+['server','Give the connection a process','The postmaster listens for connections. Start a dedicated backend for this session. We’ll assume authentication succeeds.','Start backend'],
+['client','Send the query','The app now talks directly to its backend. Watch where the SQL goes when you send it.','Send SQL'],
+['parse','Turn text into a query tree','The backend parses the SQL, resolves names like users and id, and applies rewrite rules. Pass the resulting tree to the planner.','Build query tree'],
+['plan','Choose a way to find the row','Our tiny users table fits on one page. In this example the planner estimates that scanning the whole table is cheapest.','Plan the scan'],
+['run','Request the first page','The executor runs the plan. It asks the buffer manager for page 0 of users. Does PostgreSQL already have a copy in shared memory?','Request page 0'],
+['cache','A buffer miss','Page 0 is missing. The backend needs to read it from the table file. The operating system might already have the bytes cached.','Request file read'],
+['file','Bring the page into memory','PostgreSQL reads a whole page, typically 8 KB, even though you only asked for one name. Watch the first buffer fill.','Load page 0'],
+['cache','Read the page in place','The backend pins the buffer while it uses the page. The executor can now examine rows in shared memory.','Access page 0'],
+['run','Return the matching row','The executor checks which rows are visible to your query and tests id = 7. Send the matching name back to the app.','Return result'],
+['client','Run it again','The page stays in shared buffers. Repeat the same SQL in this session. Watch the backend repeat its work up to the page request.','Repeat query'],
+['cache','A buffer hit','Page 0 is still here. The executor can read it directly from shared memory. This time the table file stays idle.','Use cached page'],
+['run','The page was cached. Was the answer?','The executor still checks visibility and filters rows. PostgreSQL kept the table page in memory, so it can compute the answer again without another file read.','Return result'],
+['','Two queries, one table page read','Both queries returned Ada. The second found the page in shared buffers. Another backend could reuse that page too, even if its query asked for a different user.','Replay with Restart']
+]
+const help={client:'The client sends requests and receives results.',server:'The postmaster accepts connections and starts backends.',parse:'The parser and related stages process the SQL inside the backend.',plan:'The planner compares estimated costs of possible plans.',run:'The executor follows the plan and produces rows.',file:'This file holds the table’s pages on storage.',cache:'Shared buffers hold database pages for all backends.'}
+let step=0,token=0,busy=false
+const edges=['client-server','server-session','client-parse','parse-plan','plan-run','run-cache','cache-file','run-client']
+const routes=[['client-server'],['server-session'],['client-parse'],['parse-plan'],['plan-run'],['run-cache'],['cache-file'],['file-cache'],['cache-run'],['run-client'],['client-parse','parse-plan','plan-run','run-cache'],['cache-run'],['run-client']]
+function path(key){
+const [a,b]=key.split('-'),base=svg.getBoundingClientRect()
+function box(id){const r=el(id).getBoundingClientRect();return {x:r.left-base.left+r.width/2,y:r.top-base.top+r.height/2,l:r.left-base.left,r:r.right-base.left,t:r.top-base.top,b:r.bottom-base.top}}
+const u=box(a),v=box(b)
+if(key==='server-session')return 'M'+u.x+' '+u.b+' V'+box('process').t
+if(key==='client-parse')return 'M'+u.x+' '+u.b+' V'+(u.b+19)+' H8 V'+v.y+' H'+v.l
+if(key==='run-client')return 'M'+u.r+' '+u.y+' H'+(base.width-6)+' V'+(v.b+17)+' H'+(v.x+22)+' V'+v.b
+if(Math.abs(u.y-v.y)<2)return 'M'+(u.x<v.x?u.r:u.l)+' '+u.y+' H'+(u.x<v.x?v.l:v.r)
+return 'M'+u.x+' '+(u.y<v.y?u.b:u.t)+' V'+((u.y<v.y?u.b+v.t:u.t+v.b)/2)+' H'+v.x+' V'+(u.y<v.y?v.t:v.b)
+}
+function wires(){svg.innerHTML=edges.map(k=>'<path d="'+path(k)+'" fill="none" stroke="#587492" stroke-width="1.6" stroke-dasharray="4 4"/>').join('')}
+function show(){
+const [target,title,body,action]=story[step]
+nodes.forEach(n=>n.classList.toggle('active',n===el(target)))
+el('step').textContent=step===13?'COMPLETE':(step>=10?'SECOND READ':'FIRST READ')+'   /   '+(step+1)+' OF 13'
+get('h2').textContent=title;get('p').textContent=body;get('strong').textContent=target?action+' · '+el(target).firstChild.textContent:action
+el('session').textContent='BACKEND PROCESS · '+(step>=2?'PID 4217':'NOT STARTED')
+const labels={client:step===10||step===13?'Ada':step>=2?'Connected':step?'Connecting':'Offline',server:'Listening',plan:step>=5?'Seq scan':'Idle',run:step===10||step===13?'1 row':step>=5?'Scanning':'Idle',cache:step>=11?'Hit · page 0':step>=8?'Page 0':step>=6?'Miss':'Empty'}
+for(const [id,label] of Object.entries(labels))el(id).querySelector('span').textContent=label
+el('cache').classList.toggle('loaded',step>=8);wires()
+}
+async function go(id){
+if(busy)return
+if(id!==story[step][0]){get('p').textContent=help[id]+' '+story[step][2];return}
+busy=true;const t=++token
+get('strong').textContent=story[step][3]+' …'
+if(step===10)el('client').querySelector('span').textContent='Waiting'
+for(const key of routes[step]){
+const line=document.createElementNS(svg.namespaceURI,'path'),dot=document.createElementNS(svg.namespaceURI,'circle')
+line.setAttribute('d',path(key));line.setAttribute('fill','none');line.setAttribute('stroke','#62e3c1');line.setAttribute('stroke-width',2)
+dot.setAttribute('r',5);dot.setAttribute('fill','#fff');svg.append(line,dot)
+const length=line.getTotalLength(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.min(1300,520+length*1.4)
+await new Promise(done=>{let start=performance.now();function frame(now){
+if(t!==token)return done()
+const f=duration?Math.min(1,(now-start)/duration):1,point=line.getPointAtLength(length*f)
+dot.setAttribute('cx',point.x);dot.setAttribute('cy',point.y);line.setAttribute('stroke-dasharray',length*f+' '+length)
+if(f<1)requestAnimationFrame(frame);else done()
+}requestAnimationFrame(frame)})
+if(t!==token)return
+line.remove();dot.remove()
+}
+step++;busy=false;show();save()
+}
+function save(){window.lessonProgress?.setWidgetState?.({privateContent:{step},modelContent:null})?.catch(()=>{})}
+function restore(s){token++;busy=false;step=Number.isInteger(s)&&story[s]?s:0;show()}
+nodes.forEach(n=>n.onclick=()=>go(n.id.slice(3)))
+el('reset').onclick=()=>{restore(0);save()}
+restore(window.lessonProgress?.widgetState?.privateContent?.step)
+window.addEventListener('openai:set_globals',e=>{const s=e.detail?.globals?.widgetState;if(s&&!busy)restore(s.privateContent?.step)})
+new ResizeObserver(()=>{if(!busy)wires()}).observe(get('main'))
+})()
+</script>
+</div>
+<script src="inside.js"></script></body></html>

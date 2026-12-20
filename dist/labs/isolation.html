@@ -1,0 +1,132 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Row Shift · PostgreSQL</title><style>body{margin:0;background:#080f1f;display:grid;min-height:100svh;place-items:center}#rowshift{width:min(100%,740px)}</style><body><script src="progress.js"></script>
+<div id="rowshift">
+<style>
+#rowshift{background:#10182b;color:#edf5ff;border-radius:20px;overflow:hidden;font:15px/1.5 system-ui;--mint:#72efbf;--gold:#ffc269;isolation:isolate}
+#rowshift *{box-sizing:border-box}
+#rowshift header,#rowshift footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rowshift header{padding:16px 5%;justify-content:space-between}
+#rowshift b,#rowshift button{font:bold 13px ui-monospace,monospace}
+#rowshift b{letter-spacing:1px;color:var(--mint)}
+#rowshift button{background:#243450;color:white;min-height:44px;border:1px solid #526786;border-radius:10px;cursor:pointer;padding:9px 15px}
+#rowshift button:hover{filter:brightness(1.18)}
+#rowshift button:first-child{background:var(--mint);color:#102637;border-color:transparent}
+#rowshift svg{display:block;width:100%;background:#172643}
+#rowshift text{fill:#e4efff;text-anchor:middle;font:bold 18px ui-monospace,monospace}
+#rowshift .value{fill:#102637;font-size:25px}
+#rowshift .bot{animation:rsfloat 2s ease-in-out infinite alternate}
+#rowshift .track{stroke-dasharray:6 12;animation:rsmove 1.5s linear infinite}
+@keyframes rsfloat{to{transform:translateY(-7px)}}
+@keyframes rsmove{to{stroke-dashoffset:-36}}
+#rowshift section{padding:18px 5% 24px}
+#rowshift h2{font:650 22px/1.25 system-ui;margin:6px 0;color:#fff}
+#rowshift p{margin:8px 0 16px;min-height:3em;color:#c2d2ea}
+#rowshift .hide{opacity:0}
+#rowshift .rail{height:4px;background:#314565}
+#rowshift .rail div{height:100%;background:var(--mint);transition:width .4s}
+@media(prefers-reduced-motion:reduce){#rowshift *{animation:none!important}}
+@media(max-width:500px){#rowshift text{font-size:21px}#rowshift h2{font-size:19px}}
+</style>
+<header><b>◆ ROW VISIBILITY</b><span id="rs-mode"></span></header>
+<svg viewBox="0 0 600 304" role="img" aria-label="A writer session and a reader session travel to two versions of a single inventory row">
+<defs>
+<pattern id="rsgrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M0 24V0H24" stroke="#233558" fill="none"/></pattern>
+<g id="rsbot" stroke="currentColor" stroke-width="4" fill="#102038" stroke-linejoin="round">
+<rect x="-38" y="-31" width="76" height="55" rx="6"/>
+<path d="M-23 -14L-12 -4L-23 6 M-5 7H17 M0 24V35 M-23 35H23" fill="none"/>
+</g>
+</defs>
+<rect width="600" height="304" fill="url(#rsgrid)"/>
+<path d="M83 151H153L212 92H387L447 151H517M153 151L212 210H387L447 151" stroke="#0d172c" stroke-width="19" fill="none"/>
+<path class="track" d="M83 151H153L212 92H387L447 151H517M153 151L212 210H387L447 151" stroke="#567294" stroke-width="4" fill="none"/>
+<text x="300" y="31">Inventory · 1 row</text>
+<g transform="translate(300 92)">
+<rect x="-84" y="-41" width="168" height="82" rx="13" fill="#0d172c" stroke="#819cca" stroke-width="2"/>
+<text y="5" style="font-size:26px">8 left</text><text y="29" id="rs-old" style="fill:#abc3eb">committed</text>
+</g>
+<rect x="216" y="169" width="168" height="82" rx="13" fill="#13203a" stroke="#526986" stroke-width="2" stroke-dasharray="6 6"/>
+<g id="rs-new" class="hide">
+<rect x="216" y="169" width="168" height="82" rx="13" fill="#0d172c" stroke="#ffc269" stroke-width="2"/>
+<text x="300" y="214" style="font-size:26px">7 left</text><text x="300" y="239" id="rs-status" style="fill:#ffc269">pending</text>
+</g>
+<text x="80" y="58" style="fill:#ffc269">Writer</text><text x="520" y="58" style="fill:#72efbf">Reader</text>
+<g id="rs-w"><g class="bot"><use href="#rsbot" x="80" y="151" color="#ffc269"/></g></g>
+<g id="rs-r"><g class="bot" style="animation-delay:-1s"><use href="#rsbot" x="520" y="151" color="#72efbf"/></g></g>
+<rect x="29" y="224" width="102" height="44" rx="12" fill="#ffc269"/>
+<rect x="469" y="224" width="102" height="44" rx="12" fill="#72efbf"/>
+<text class="value" x="80" y="254" id="rs-a">8</text><text class="value" x="520" y="254" id="rs-b">?</text>
+</svg>
+<div class="rail"><div id="rs-bar"></div></div>
+<section aria-live="polite"><b id="rs-count"></b><h2 id="rs-title"></h2><p id="rs-copy"></p><footer id="rs-actions"></footer></section>
+<script>
+(()=>{
+const root=document.getElementById('rowshift'),q=id=>root.querySelector('#rs-'+id),put=(id,t)=>q(id).textContent=t
+let level=0,step=0,busy=false,epoch=0
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+function draw(){
+const repeat=level===1
+const scenes=[
+['Check the shelf','You control the green reader. Start a transaction and check how many tickets are left. This first read takes a snapshot of the data.','Read inventory'],
+['Sell one ticket','Your snapshot shows 8. Send the orange writer to sell one. Watch what happens to the original row when the writer updates it.','Sell a ticket'],
+['Which version can you read?','The update created a second version. The writer sees 7, but hasn’t committed yet. Send the reader to the version you think it can see.'],
+['Two views of one row','You still see 8. PostgreSQL keeps the uncommitted change private, so your ordinary read can finish without waiting for the writer.','Commit the sale'],
+['Read again in the same transaction',repeat?'The sale is committed. Repeatable Read keeps the snapshot from your first read. Which version is in it?':'The sale is committed. At Read Committed, each new query takes a fresh snapshot. Which version will it see?'],
+repeat?['The first snapshot still counts','You still see 8. The old version remains available while your snapshot needs it. End your transaction and check again.','Start a new transaction']:['Same transaction, new result','You saw 8, then 7. A sale committed between your queries. Try the same moves under Repeatable Read and see what changes.','Play Repeatable Read'],
+['Now both see 7','Your new transaction sees the committed sale. The snapshot determined which row you could read. PostgreSQL can reclaim the old version once no snapshot needs it.','Play again']
+]
+const [title,copy,action]=scenes[step]
+put('mode',repeat?'02 / Repeatable Read':'01 / Read Committed')
+put('count','STEP '+(step+1)+' / '+(repeat?7:6))
+put('title',title);put('copy',copy)
+q('bar').style.width=(step+1)/(repeat?7:6)*100+'%'
+q('new').classList.toggle('hide',step<2)
+put('status',step>=4?'committed':'pending');put('old',step>=4?'previous':'committed')
+put('a',step>=2?7:8);put('b',step===0?'?':step>=(repeat?6:5)?7:8)
+const foot=q('actions');foot.replaceChildren()
+for(const label of action?[action]:['Read 8','Read 7']){
+const btn=document.createElement('button');btn.textContent=label;btn.onclick=()=>move(label);foot.append(btn)
+}
+}
+async function move(label){
+if(busy)return
+busy=true
+const local=epoch
+const writer=step===1||step===3
+const lower=writer||label==='Read 7'||step===5
+const wrong=(step===2||step===4)&&lower!==(step===4&&level===0)
+if(step===6||step===5&&!level){level=1-level;step=0}
+else{
+const bot=q(writer?'w':'r'),sign=writer?1:-1
+const pos=(x,y)=>({transform:'translate('+x*sign+'px,'+y+'px)'})
+const route=[pos(0,0),pos(70,0),pos(108,lower?59:-59)]
+const opts={duration:reduced?0:520,easing:'ease-in-out',fill:'forwards'}
+const trip=bot.animate(route,opts)
+await trip.finished
+if(local!==epoch)return
+if(wrong){
+put('copy',step===2?'That sale is still private. Try the committed version.':level?'Your first snapshot was taken before the sale. Try the older version.':'This query starts after the sale committed. Try the newer version.')
+}else{
+if(step===1)q('new').classList.remove('hide')
+if(step===3)put('status','committed')
+}
+const back=bot.animate(route.reverse(),{...opts,delay:reduced?0:220})
+await back.finished
+trip.cancel();back.cancel()
+if(local!==epoch)return
+if(!wrong)step++
+}
+busy=false
+if(!wrong)draw()
+window.lessonProgress?.setWidgetState?.({privateContent:{level,step},modelContent:null})?.catch(()=>{})
+}
+function restore(state){
+const data=state?.privateContent
+level=data?.level===1?1:0
+step=Number.isInteger(data?.step)&&data.step>=0&&data.step<=5+level?data.step:0
+epoch++;busy=false;draw()
+}
+restore(window.lessonProgress?.widgetState)
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState&&!busy)restore(e.detail.globals.widgetState)})
+})()
+</script>
+</div>
+<script src="inside.js"></script></body></html>

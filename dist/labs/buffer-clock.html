@@ -1,0 +1,184 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PostgreSQL · Buffer clock</title><style>body{margin:0;background:#080f1f;display:grid;min-height:100svh;place-items:center}#pgclock{width:min(100%,700px)}</style><body><script src="progress.js"></script>
+<div id="pgclock">
+<style>
+#pgclock{--mint:#77efd0;--mut:#b0c4dc;--gold:#ffcc75;background:#0d1828;color:#f0f6ff;font:14px/1.4 system-ui;border-radius:16px;overflow:hidden}
+#pgclock *{box-sizing:border-box}
+#pgclock [hidden]{display:none!important}
+#pgclock header,#pgclock footer,#pgclock .bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#pgclock header{padding:10px 4%;background:#16263b}
+#pgclock button{background:#192e46;color:inherit;border:1px solid #3d5670;font:600 13px system-ui;cursor:pointer;border-radius:9px;min-height:42px;padding:7px 11px}
+#pgclock button:hover:not(:disabled){border-color:var(--mint);filter:brightness(1.12)}
+#pgclock button:focus-visible{outline:3px solid white}
+#pgclock button:disabled{cursor:default}
+#pgclock small{font:12px/1.35 ui-monospace,monospace;color:var(--mut)}
+#pgclock main{padding:12px 4%;background:radial-gradient(#243548 1px,transparent 1px) 0 0/16px 16px}
+#pgclock .pages{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:7px}
+#pgclock .pages button{padding:4px;font:600 15px monospace}
+#pgclock .pages .hit{background:#153b3b;color:var(--mint);border-color:#30726d}
+#pgclock .pages .waiting{color:var(--gold);border-color:var(--gold)}
+#pgclock #bc-ring{position:relative;width:min(100%,430px);height:320px;margin:8px auto}
+#pgclock .track{position:absolute;inset:12% 11%;border-radius:50%;border:2px dashed #47617e}
+#pgclock .hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none}
+#pgclock .hub b{display:block;font:600 22px monospace;color:var(--mint)}
+#pgclock #bc-hand{position:absolute;left:50%;top:50%;width:0;height:0;transition:transform .38s ease;z-index:1}
+#pgclock #bc-hand:after{position:absolute;left:-8px;top:-71px;content:'';border-bottom:14px solid var(--gold);border-left:8px solid transparent;border-right:8px solid transparent}
+#pgclock .frame{position:absolute;transform:translate(-50%,-50%);text-align:center;width:30%;max-width:119px;padding:6px 2px;background:#16283e;z-index:2}
+#pgclock .frame b{display:block;font-size:15px;margin:2px 0}
+#pgclock .frame.pinned{background:#302846;border-color:#bb9df2}
+#pgclock .frame.current{border-color:var(--gold);box-shadow:0 0 0 2px #ffcc7538}
+#pgclock .frame.current small:first-child{color:var(--gold)}
+#pgclock .dots{display:flex;gap:3px;justify-content:center;margin:5px auto 3px}
+#pgclock i{width:13%;height:5px;background:#3d536b;border-radius:2px}
+#pgclock i.full{background:var(--mint)}
+#pgclock section{padding:14px 4% 16px;background:#16263b}
+#pgclock h2{font:650 19px/1.3 system-ui;margin:3px 0}
+#pgclock p{margin:5px 0 12px;color:#c6d6e7;min-height:40px}
+#pgclock #bc-go,#pgclock #bc-zoom{background:var(--mint);color:#102736;border-color:transparent}
+#pgclock #bc-go:disabled{opacity:.6}
+#pgclock footer{justify-content:flex-start}
+#pgclock #bc-over{text-align:center;padding:16px 4%;display:grid;justify-items:center}
+#pgclock .box{border:1px solid #455d75;border-radius:10px;background:#172a40;padding:14px;width:min(90%,360px)}
+#pgclock #bc-zoom{width:min(100%,420px);padding:17px;font-size:16px}
+#pgclock #bc-mini{display:flex;gap:5px;margin:12px auto;justify-content:center}
+#pgclock #bc-mini span{width:14%;background:#16473f;color:white;border-radius:4px;padding:9px 0}
+#pgclock .pipe{height:36px;width:2px;background:#6786a5}
+#pgclock #bc-note{display:block;text-align:center}
+#pgclock .packet{position:absolute;pointer-events:none;z-index:8;padding:6px 12px;border-radius:6px;background:var(--mint);color:#102736;font:bold 15px monospace}
+#pgclock #bc-lab{position:relative}
+@media(max-width:430px){#pgclock small{font-size:11px}#pgclock #bc-hand:after{top:-53px}#pgclock button{padding:6px 8px}#pgclock .frame{padding:5px 1px}#pgclock .frame b{font-size:14px}#pgclock .hub b{font-size:18px}}
+@media(prefers-reduced-motion:reduce){#pgclock #bc-hand{transition:none}}
+</style>
+<header><b>PostgreSQL 17 · Clock sweep</b><button id="bc-back">Zoom out</button></header>
+<main>
+<div id="bc-over">
+<div class="box">Backend processes<br><small>Request a table page</small></div><div class="pipe"></div>
+<button id="bc-zoom">Shared buffers<div id="bc-mini"></div>Zoom in</button>
+<div class="pipe"></div><div class="box">OS cache &amp; storage<br><small>users · blocks A through H</small></div>
+</div>
+<div id="bc-lab">
+<div class="bar"><small>Request a page</small><small id="bc-stats"></small></div>
+<div class="pages"></div>
+<div id="bc-ring"><div class="track"></div><div id="bc-hand"></div><div class="hub"><b id="bc-total"></b><small id="bc-next"></small></div></div>
+<small id="bc-note">Bars show usage count · Tap a frame to pin or unpin</small>
+</div>
+</main>
+<section aria-live="polite"><h2></h2><p></p><footer><button id="bc-go"></button><button id="bc-auto">Auto sweep</button><button id="bc-reset">Reset</button></footer></section>
+<script>
+(()=>{
+const root=document.getElementById('pgclock'),q=s=>root.querySelector(s),id=s=>q('#bc-'+s),put=(s,t)=>id(s).textContent=t
+const alphabet=[...'ABCDEFGH'],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+const make=(parent,fn)=>{let b=document.createElement('button');parent.append(b);b.onclick=fn;return b}
+const keys=alphabet.map(k=>{let b=make(q('.pages'),()=>read(k));b.textContent=k;return b})
+const tiles=alphabet.slice(0,6).map((_,i)=>{let b=make(id('ring'),()=>pin(i)),ang=i*Math.PI/3;b.className='frame';b.style.left=(50+39*Math.sin(ang))+'%';b.style.top=(50-36*Math.cos(ang))+'%';return b})
+let pool,hand,pending,view,hits,misses,evictions,busy,auto,epoch=0,focus,message,guide
+function reset(){
+epoch++;busy=auto=false;hand=hits=misses=evictions=guide=0;pool=[];pending=null;view=false;focus=-1;message=['Follow a page request','Zoom into shared buffers. You’ll fill six frames, protect one page with a pin, and choose what happens when a seventh page arrives.'];paint()
+}
+function paint(){
+if(!busy)window.lessonProgress?.setWidgetState({privateContent:{pool,hand,pending,view,hits,misses,evictions,focus,message,guide}}).catch(()=>{})
+id('lab').hidden=!view;id('over').hidden=view;id('back').hidden=!view
+id('mini').innerHTML=tiles.map((_,i)=>'<span>'+(pool[i]?.k||'–')+'</span>').join('')
+put('stats',hits+' hits · '+misses+' misses · '+evictions+' evicted')
+put('total',pending?'Read '+pending:pool.length+' / 6')
+put('next',pending?'Next F'+(hand%6+1):'resident')
+id('hand').hidden=pool.length!==6
+id('hand').style.transform='rotate('+((focus<0?hand:focus)*60)+'deg)'
+keys.forEach((b,i)=>{const k=alphabet[i],found=pool.some(f=>f.k===k);b.className=pending===k?'waiting':found?'hit':'';b.disabled=busy||!!pending;b.setAttribute('aria-label','Read '+k+(found?', cached':', uncached'))})
+tiles.forEach((b,i)=>{
+const f=pool[i]
+b.disabled=!f||busy||auto
+b.className='frame'+(f?.pin?' pinned':'')+(pool.length===6&&i===(focus<0?hand:focus)%6?' current':'')
+b.setAttribute('aria-pressed',String(!!f?.pin))
+b.innerHTML='<small>F'+(i+1)+(f?.pin?' · PIN':'')+'</small><b>'+(f?'Page '+f.k:'Free')+'</b><div class="dots">'+Array.from({length:5},(_,j)=>'<i class="'+(j<f?.u?'full':'')+'"></i>').join('')+'</div><small>'+(f?'Usage '+f.u:'Empty')+'</small>'
+})
+q('h2').textContent=view?message[0]:'Follow a page request'
+q('p').textContent=view?message[1]:'Zoom into the shared pool. Each frame holds one database page. The six frames here form a miniature model of a much larger pool.'
+const missing=alphabet.find(k=>!pool.some(f=>f.k===k))
+put('go',!view?'Zoom in':pending?'Inspect F'+(hand%6+1):pool.length<6?'Fill free frames':guide===1?'Read A again':guide===2?'Pin B':'Request '+missing)
+id('go').disabled=busy||auto;id('auto').hidden=!view||!pending;put('auto',auto?'Pause':'Auto sweep')
+id('back').disabled=busy||auto
+}
+function zoom(){
+view=true
+if(!pool.length)message=['Fill the pool','Load A through F using the free frames, or request individual pages above. Each new page starts with a usage count of 1.']
+paint()
+if(!reduced)id('lab').animate([{opacity:.15,transform:'scale(.75)'},{opacity:1,transform:'scale(1)'}],{duration:420,easing:'ease-out'})
+}
+const delay=ms=>new Promise(r=>setTimeout(r,ms))
+async function fly(k,i,out=false){
+const a=keys[alphabet.indexOf(k)].getBoundingClientRect(),b=tiles[i].getBoundingClientRect(),box=id('lab').getBoundingClientRect()
+const g=document.createElement('div');g.className='packet';g.textContent=k;id('lab').append(g)
+const pos=r=>'translate('+(r.left+r.width/2-box.left-g.offsetWidth/2)+'px,'+(r.top+r.height/2-box.top-g.offsetHeight/2)+'px)'
+g.style.left=g.style.top='0'
+const frames=[{transform:pos(a),opacity:.4},{transform:pos(b),opacity:1}]
+await g.animate(out?frames.reverse():frames,{duration:reduced?30:480,easing:'ease-in-out'}).finished;g.remove()
+}
+async function read(k,fill=false){
+if(busy||pending)return
+const t=epoch;busy=true;focus=-1
+const f=pool.find(v=>v.k===k)
+if(f){
+hits++;const old=f.u;f.u=Math.min(5,f.u+1)
+guide=guide===1&&k==='A'&&!pool[1].pin?2:0
+message=['Hit · '+k+' stays in place','A fresh access raises usage from '+old+' to '+f.u+' (maximum 5). '+(guide===2?'Now pin B to simulate another backend using it.':'The clock hand stays where it was.')]
+paint();await fly(k,pool.indexOf(f))
+}else if(pool.length<6){
+do{
+const i=pool.length;misses++;message=['Miss · loading '+k,'Free frame F'+(i+1)+' can hold '+k+'. No eviction is needed.'];paint()
+await fly(k,i);if(epoch!==t)return
+pool.push({k,u:1,pin:false});k=alphabet.find(x=>!pool.some(v=>v.k===x))
+}while(fill&&pool.length<6)
+guide=pool.map(v=>v.k).join('')==='ABCDEF'&&!pool[1].pin?1:0
+message=pool.length<6?['Page loaded','Choose another page or fill the remaining free frames.']:['All six frames are occupied',guide?'Read A again to give it a second chance when the hand reaches it. Then pin B and request G.':'Read a resident page to increase usage, pin a frame, or request an uncached page.']
+}else{
+misses++;pending=k;guide=0;message=['Miss · '+k+' needs a frame','The gold hand starts at F'+(hand%6+1)+'. Inspect one frame at a time or run the sweep automatically. Which page will go first?']
+}
+if(epoch===t){busy=false;paint()}
+}
+function pin(i){
+if(!pool[i]||busy||auto)return
+const f=pool[i];f.pin=!f.pin;guide=0
+message=f.pin?['Pinned · '+f.k,'Another backend holds this page. The hand must skip it without lowering usage. '+(pending?'Continue the sweep.':'Request an uncached page to test it.')]:['Released · '+f.k,'The page stays in memory. The hand can consider it again.']
+paint()
+}
+async function tick(){
+if(!pending||busy)return
+const t=epoch;busy=true
+const i=hand%6,f=pool[i];focus=hand++;const tag='F'+(i+1)+' · '+f.k
+if(pool.every(v=>v.pin)){
+message=['All frames pinned','No buffer is available. PostgreSQL can report an error after a full pass. Unpin a frame to retry this simulated request.'];auto=false;hand--;focus=-1
+}else if(f.pin){
+message=[tag+' · skip','A backend has a pin. Usage stays at '+f.u+'. Move to the next frame.']
+}else if(f.u>0){
+f.u--;message=[tag+' · '+(f.u+1)+' · '+f.u,f.u?'This page gets another chance. The hand advances.':'Reaching zero gives this page one last chance. It can be evicted on a later visit if it is still unpinned and unused.']
+}else{
+const old=f.k,newKey=pending
+message=[tag+' · evict','Unpinned and already at zero. Discard this clean copy and bring in '+pending+'.'];paint()
+await delay(430);if(epoch!==t)return
+if(!reduced)await tiles[i].animate([{opacity:1},{opacity:.15}],{duration:330}).finished
+if(epoch!==t)return
+tiles[i].querySelector('b').textContent='Loading'
+await fly(newKey,i);if(epoch!==t)return
+pool[i]={k:newKey,u:1,pin:false};pending=null;evictions++;auto=false;focus=-1
+message=[newKey+' replaced '+old+' in F'+(i+1),'The old page was unpinned with usage 0 when inspected. Its disk copy is safe. '+newKey+' starts at 1. The next search begins at F'+(hand%6+1)+'.']
+}
+if(t===epoch){busy=false;paint()}
+}
+async function sweep(){
+if(auto){auto=false;paint();return}
+const t=epoch;auto=true;paint()
+while(auto&&pending&&epoch===t){await tick();if(!auto||epoch!==t)return;await delay(1250)}
+}
+id('go').onclick=()=>{if(!view)return zoom();if(pending)return tick();if(guide===1)return read('A');if(guide===2)return pin(1);read(alphabet.find(k=>!pool.some(f=>f.k===k)),true)}
+id('reset').onclick=reset;id('auto').onclick=sweep
+id('zoom').onclick=zoom;id('back').onclick=()=>{view=false;paint()}
+const prior=window.lessonProgress?.widgetState?.privateContent
+if(prior && Array.isArray(prior.pool)){
+ busy=auto=false
+ ;({pool,hand,pending,view,hits,misses,evictions,focus,message,guide}=prior)
+ paint()
+}else reset()
+})()
+</script>
+</div>
+<script src="inside.js"></script></body></html>
