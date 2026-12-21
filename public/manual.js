@@ -68,7 +68,7 @@ async function manualView(key){
  tools.append(a('index.html','Contents'),a('bookindex.html','Concept index'),a('legalnotice.html','License'),toggle)
  paper.append(tools)
  const tip=document.createElement('small')
- tip.textContent='Marking a page as read shares its title reference with your private AI tutor. Quiz scores stay separate.'
+ tip.textContent='Reading progress is saved in this browser. Quiz scores stay separate.'
  paper.append(tip)
  if(name!==file)paper.append('This page is missing in this edition. Showing the table of contents.')
  for(const l of course.filter(c=>c.doc+'.html'===name)){

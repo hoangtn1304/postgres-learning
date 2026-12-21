@@ -17,8 +17,8 @@ async function showCoverage(){
  <div class="overview"><div><small>Topics with a lab</small><strong>${fmt(covered)} / ${fmt(total)}</strong><progress aria-label="Topics with a lab" value="${covered}" max="${total}"></progress></div><div><small>Interactive coverage</small><strong>${(100*covered/total).toFixed(2)}%</strong></div><div><small>Published labs</small><strong>${fmt(lessons.length)}</strong></div><div><small>Still to teach</small><strong>${fmt(total-covered)}</strong></div></div>
  <p class="pace"><b>Last 24 hours</b> · ${fmt(activity.lastDay)} new labs · ${fmt(activity.topicsLastDay)} newly linked topics</p>
  <details><summary>How we count coverage</summary><p>The inventory combines page titles, named sections, alphabetic index entries and a few explicitly mapped lab concepts. The same term on the same manual page counts once across releases. Similar terms on different pages can count separately. Navigation, boilerplate and some generic headings are excluded.</p><p>A topic counts when a published exercise teaches it. One exercise can cover several topics. This measures linked topics, not mastery or every detail in the prose. The 6,946 manual pages include repeated versions. Your quizzes and reading marks are separate.</p></details>
- <h2>Next in the publishing queue</h2><div class="upcoming"></div>
- <p class="hint">The tutor checks hourly. Each new lab has two scenarios, a quiz and an official reference. Counts update after publication.</p>
+ <h2>Suggested reading</h2><div class="upcoming"></div>
+ <p class="hint">Automatic lesson generation is paused. Existing labs and manuals remain available.</p>
  <h2>Browse the inventory</h2>
  <div class="filters"><input type="search" aria-label="Search topics" placeholder="Search topics or pages"><select aria-label="Topic area"><option value="">All areas</option></select><select aria-label="Coverage status"><option value="">All topics</option><option value="lab">Has a lab</option><option value="todo">Reading only</option></select></div>
  <div class="pages"><span role="status"></span><button>Previous</button><button>Next</button></div><div class="topics"></div>`

@@ -179,6 +179,10 @@ async function api(request,db,path){
 export default {async fetch(request,env){
  const url=new URL(request.url)
  const path=url.pathname==='/'?'/index.html':url.pathname
+ if(env.LESSON_AUTHORING!=='enabled'){
+  if(path==='/api/author'&&request.method==='GET')return json({ready:false,paused:true,queue:[]})
+  if(path==='/api/author'||path==='/api/progress')return fail('Lesson generation is paused',403)
+ }
  if(path==='/api/manuals')return json(manuals)
  const match=path.match(/^\/manuals\/(1[4-9])$/)
  if(match){

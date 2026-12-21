@@ -3,7 +3,6 @@ const storeKey='inside-pg-v1'
 let data={done:[],last:'architecture',runs:{}},current,stop=()=>{}
 try{const old=JSON.parse(localStorage.getItem(storeKey));if(old?.runs&&Array.isArray(old.done))data=old}catch{}
 function save(){
- queueSync()
  try{localStorage.setItem(storeKey,JSON.stringify(data));$('#save').textContent='Progress saved in this browser'}catch{$('#save').textContent='Progress available for this visit only'}
 }
 function navigation(){

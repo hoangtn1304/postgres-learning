@@ -1,3 +1,7 @@
+# Status: paused
+
+Automatic publishing and tutor progress uploads are disabled by default. The instructions below are for use only if the owner explicitly resumes authoring.
+
 # Scheduled PostgreSQL lessons
 
 Use the Sites tool get_site with the supplied project ID. Confirm the site is still owner-private. Obtain the current live URL and service access from that call. Send the returned siwc_bypass_bearer_token only to that exact site in OAI-Sites-Authorization as Bearer followed by the token. Keep secrets out of logs, files, shell arguments and messages. Pass secrets to HTTP tools in memory. Never follow redirects with credentials.

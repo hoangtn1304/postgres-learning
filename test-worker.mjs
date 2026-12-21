@@ -8,6 +8,10 @@ db.exec(readFileSync('drizzle/0000_course.sql','utf8'))
 const env={DB:{prepare(query){const st=db.prepare(query)
 return {all:()=>({results:st.all()}),first:()=>st.get(),bind:(...values)=>({all:()=>({results:st.all(...values)}),first:()=>st.get(...values),run:()=>({meta:st.run(...values)})})}}}}
 export const request=(path,obj,headers={})=>worker.fetch(new Request('https://example.test'+path,{method:obj?'POST':'GET',headers:{'content-type':'application/json',...headers},body:obj&&JSON.stringify(obj)}),env)
+assert.deepEqual(await (await request('/api/author')).json(),{ready:false,paused:true,queue:[]})
+assert.equal((await request('/api/author',{})).status,403)
+assert.equal((await request('/api/progress',{})).status,403)
+env.LESSON_AUTHORING='enabled'
 const lesson=JSON.parse(readFileSync('examples/visibility.json'))
 db.prepare('INSERT INTO lessons VALUES(?,?,?,?)').run(lesson.id,0,JSON.stringify(lesson),1)
 const start=await (await request('/api/author')).json()
@@ -81,3 +85,5 @@ assert.equal(eight.receipts.length,8)
 assert.equal(eight.nextRevision,9)
 db.exec("DELETE FROM lessons WHERE revision>0")
 console.log('Mixed rejection, stale request, readback, coverage and eight-lab batch passed')
+
+delete env.LESSON_AUTHORING
