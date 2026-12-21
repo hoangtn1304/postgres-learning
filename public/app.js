@@ -8,11 +8,14 @@ function save(){
 }
 function navigation(){
  let group=''
- $('nav').innerHTML=course.map(l=>{
+ const tail=course.slice(-24)
+ const visible=course.filter(l=>!l.version||l===current||tail.includes(l))
+ $('nav').innerHTML=visible.map(l=>{
  const heading=l.group===group?'':'<h3>'+l.group+'</h3>';group=l.group
  const done=data.done.includes(l.id)
  return heading+'<a href="#'+l.id+'" '+(l===current?'aria-current="page"':'')+'><i class="'+(done?'done':'')+'">'+(done?'✓':'')+'</i>'+l.name+'</a>'
  }).join('')
+ if(visible.length<course.length)$('nav').insertAdjacentHTML('beforeend','<a href="#coverage">Browse all labs in Coverage</a>')
  $('#count').textContent=data.done.length+' / '+course.length
  latest();$('progress').max=course.length; $('progress').value=data.done.length
 }
@@ -20,7 +23,7 @@ for(let n=14;n<=18;n++)$('#version').add(new Option('PostgreSQL '+n,'pg'+n))
 $('#version').onchange=e=>{if(e.target.value)location.hash=e.target.value}
 $('#toggle').onclick=()=>$('#toggle').setAttribute('aria-expanded',$('#menu').classList.toggle('open'))
 $('nav').onclick=()=>{$('#menu').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')}
-function display(){
+async function display(){
  stop();stop=()=>{}
  const key=location.hash.slice(1)||data.last
  $('#menu').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')
@@ -36,7 +39,28 @@ function display(){
  if(key==='practice'){
  current=null;data.last='practice';navigation();adaptiveView();window.scrollTo(0,0);return
  }
+ const ticket=manualTicket
  const l=current=course.find(c=>c.id===key)||course[0],index=course.indexOf(l)
+ if(l.version&&!l.routes){
+ $('#learning').hidden=true;$('#reader').hidden=false
+ $('#reader').textContent='Opening lesson…'
+ try{
+ const response=await fetch('/api/lesson/'+l.id,{cache:'no-store'})
+ if(!response.ok)throw Error()
+ const lab=await response.json()
+ if(ticket!==manualTicket)return
+ if(lab.id!==l.id||!Array.isArray(lab.routes))throw Error()
+ Object.assign(l,lab);scenes[l.id]={labels:l.labels,initial:l.initial,routes:l.routes}
+ $('#reader').replaceChildren();$('#reader').hidden=true;$('#learning').hidden=false
+ }catch{
+ if(ticket===manualTicket){
+ $('#reader').textContent='Could not load this lesson. '
+ const retry=document.createElement('button')
+ retry.textContent='Try again';retry.onclick=display;$('#reader').append(retry)
+ }
+ return
+ }
+ }
  data.last=l.id;navigation();practiceLink();save()
  $('#offer').hidden=l.version||!data.adaptive.session
  const v=l.version||(l.id.startsWith('pg')?l.id.slice(2):'17')

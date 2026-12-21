@@ -7,7 +7,7 @@ for(const file of readdirSync('public',{recursive:true,withFileTypes:true})){
  const path=file.parentPath+'/'+file.name
  assets[path.slice('public'.length)]=read(path,'utf8')
 }
-const core=vm.runInNewContext(assets['/course.js']+';course.map(({id,name})=>({id,name}))')
+const core=vm.runInNewContext(assets['/course.js']+';course.map(({id,name,title,question})=>({id,name,title,question}))')
 mkdirSync('dist/server',{recursive:true})
 cpSync('.openai/hosting.json','dist/.openai/hosting.json')
 cpSync('drizzle','dist/drizzle',{recursive:true})

@@ -8,9 +8,10 @@ function queueSync(){
 }
 async function sendSummary(){
  if(!online)return
- const {stats,finished}=data.adaptive||{stats:{},finished:0}
+ const {stats:allStats,finished}=data.adaptive||{stats:{},finished:0}
+ const stats=Object.fromEntries(Object.entries(allStats).sort((a,b)=>b[1].seen-a[1].seen).slice(0,40))
  const reading=Object.keys(data.read||{}).slice(-12)
- const snapshot=JSON.stringify({done:data.done,stats,finished,reading})
+ const snapshot=JSON.stringify({done:data.done.slice(-40),stats,finished,reading})
  if(snapshot===uploaded||(!data.done.length&&!Object.keys(stats).length&&!finished&&!reading.length))return
  const sync=data.sync??={device:crypto.randomUUID(),seq:0}
  if(sync.snapshot!==snapshot){
@@ -36,20 +37,22 @@ function latest(){
 async function refresh(){
  if(!/^https?:$/.test(location.protocol)){cloudNote('AI library available on the private site');return}
  try{
- const r=await fetch('/api/lessons',{cache:'no-store'})
+ const r=await fetch('/api/library',{cache:'no-store'})
  if(!r.ok)throw Error()
  const labs=await r.json()
  if(!Array.isArray(labs))throw Error()
  let added=false
  for(const l of labs){
  if(course.some(c=>c.id===l.id))continue
- scenes[l.id]={labels:l.labels,initial:l.initial,routes:l.routes}
  course.push({...l,group:'AI lessons'})
  added=true
  }
  if(!online)cloudNote('AI library connected')
  online=true;latest();queueSync()
- if(added&&current!==undefined)navigation()
+ if(added&&current!==undefined){
+ navigation()
+ if(location.hash==='#coverage'&&!$('.filters input')?.value&&!Array.from(document.querySelectorAll('.filters select')).some(e=>e.value)&&window.scrollY<200)showCoverage()
+ }
  }catch{cloudNote('AI library unavailable. Core lessons still work.')}
 }
 async function startCourse(){

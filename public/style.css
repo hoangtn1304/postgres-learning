@@ -62,3 +62,5 @@ main{padding:32px clamp(18px,3vw,54px);min-width:0}h1{font-size:clamp(28px,3vw,4
 .topics>div>div{min-width:0;overflow-wrap:anywhere}.topics small,.hint{display:block;color:#52687a;font-size:14px}
 .topics>div>small{white-space:nowrap}.topics .play{max-width:42%}
 @media(max-width:900px){.overview{grid-template-columns:1fr 1fr;padding:16px}.topics>div{flex-wrap:wrap}.topics .play{max-width:100%}#coverage-link{margin:0}}
+
+.pace{font-size:15px;color:#276053;background:#e0f3eb;border-radius:10px;padding:10px 14px}
